@@ -1,0 +1,401 @@
+// Future Defender: boot, state machine, fixed-timestep loop, and the glue between the modules.
+import * as THREE from 'three';
+import { CONFIG } from './config.js';
+import * as rules from './rules.js';
+import { makeRng } from './trackgen.js';
+import { createInput } from './input.js';
+import { createPlayer } from './player.js';
+import { createWorld } from './world.js';
+import { createEnemies } from './enemies.js';
+import { createPickups } from './pickups.js';
+import { createPickupState, rollDrop } from './pickupstate.js';
+import { createFx } from './fx.js';
+import { createQuality } from './quality.js';
+import { createAudio } from './audio.js';
+import { createHud } from './hud.js';
+import { createTitle } from './title.js';
+import { loadHighScore, saveHighScore } from './highscore.js';
+
+const storage = () => { try { return window.localStorage; } catch { return null; } };
+const rad = THREE.MathUtils.degToRad;
+const clamp = THREE.MathUtils.clamp;
+
+// ---------------------------------------------------------------- setup
+const canvas = document.getElementById('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.setClearColor(0x05020f, 1);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(CONFIG.cameraFov, 16 / 9, 0.5, 900);
+camera.rotation.order = 'YXZ';
+
+const input = createInput(window);
+const audio = createAudio();
+const hud = createHud(document);
+const world = createWorld(scene);
+const player = createPlayer(scene);
+const enemies = createEnemies(scene);
+const pickups = createPickups(scene);
+const pickupState = createPickupState();
+const fx = createFx(scene, renderer, camera);
+const quality = createQuality();
+const title = createTitle(renderer, audio);
+
+const G = {
+  state: 'boot',            // 'boot' | 'title' | 'play' | 'pause' | 'gameover'
+  score: 0,
+  highScore: loadHighScore(storage()),
+  seed: 1,
+  opts: {},
+  rng: makeRng(1),
+  sinceDrop: 0,
+  stateT: 0,
+  attractZ: 0,
+  tickCount: 0,
+  wallWarned: false,
+  armed: false,             // fire must be seen released once before it can start or continue
+};
+const debug = { kills: [], rowHits: 0, structHits: 0, invincible: false, get shotsFired() { return player.shotsFired; } };
+const cam = { x: 0, y: 20, follow: CONFIG.cameraFollowX };
+const prev = { fire: false, pause: false, mute: false };
+let lastAny = 0, acc = 0;
+
+const PICKUP_BANNERS = { spread: 'SPREAD SHOT', rapid: 'RAPID FIRE', shield: 'SHIELD', bomb: 'SMART BOMB', life: 'EXTRA SHIP' };
+const BIOME_BANNERS = { urban: 'SECTOR: METRO', desert: 'SECTOR: WASTELAND', sea: 'SECTOR: OCEAN' };
+const AMBIENT = { urban: 5, desert: 8, sea: 4 };   // fx palette indices: blue, gold, cyan
+
+// ---------------------------------------------------------------- state
+function setState(s) {
+  G.state = s; G.stateT = 0; G.armed = false;
+  const inGame = s === 'play' || s === 'pause' || s === 'gameover';
+  hud.show(inGame);
+  hud.showPause(s === 'pause');
+  hud.showTitle(s === 'title', G.highScore);
+  if (s !== 'gameover') hud.showGameOver(null);
+  if (s === 'play') { audio.music.setVolume(0.42); audio.music.resume(); }
+  else if (s === 'title') { audio.music.setLevel(-4); audio.music.setVolume(0.26); audio.music.resume(); }
+  else audio.music.stop();
+  acc = 0;
+}
+
+function startRun(seed = ((Date.now() % 2147483647) ^ Math.floor(Math.random() * 1e9)) >>> 0, opts = {}) {
+  G.seed = seed; G.opts = opts; G.score = 0; G.tickCount = 0; G.wallWarned = false;
+  G.rng = makeRng((seed ^ 0x9e3779b9) >>> 0);
+  G.sinceDrop = CONFIG.dropMinGap * 0.5;
+  debug.invincible = !!opts.invincible; debug.kills.length = 0; debug.rowHits = 0; debug.structHits = 0;
+  player.reset(); enemies.reset(); pickups.reset(); pickupState.reset(); fx.reset();
+  world.reset(seed, 0, opts);
+  cam.x = 0; cam.y = player.position.y * CONFIG.cameraHeightFollow + CONFIG.cameraUp;
+  audio.music.setLevel(0); audio.music.start();
+  setState('play');
+  hud.banner('GET READY');
+}
+
+/** Jump to the start of section `index` of the current run (tests and debugging). */
+function warp(index) {
+  world.reset(G.seed, index, G.opts);
+  enemies.reset(); pickups.reset();
+  player.position.z = 0;
+  player.speed = rules.speedForLevel(index);
+}
+
+function toTitle() {
+  enemies.reset(); pickups.reset(); pickupState.reset();
+  player.visible = false;
+  world.reset(((Math.random() * 1e9) | 0) + 1, 0, { empty: true });
+  G.attractZ = 0;
+  title.showLogo();
+  setState('title');
+}
+
+function gameOver() {
+  const isNew = G.score > G.highScore;
+  if (isNew) { G.highScore = G.score; saveHighScore(storage(), G.score); }
+  player.visible = false;
+  setState('gameover');
+  hud.showGameOver({ score: G.score, highScore: G.highScore, level: world.level, isNew });
+}
+
+// ---------------------------------------------------------------- game events
+function addScore(points) {
+  const before = G.score;
+  G.score += points;
+  for (let n = rules.livesEarned(before, G.score); n > 0; n--) grantLife();
+}
+function grantLife() {
+  if (player.lives >= CONFIG.maxLives) return;
+  player.lives++;
+  audio.sfx('life'); hud.banner(PICKUP_BANNERS.life);
+}
+
+function handleKills(kills, allowDrop) {
+  for (let i = 0; i < kills.length; i++) {
+    const k = kills[i];
+    addScore(k.score);
+    const big = k.type === 'gunship' || k.type === 'prize';
+    fx.burst(big ? 'bigExplosion' : 'explosion', k.x, k.y, k.z);
+    audio.sfx(big ? 'bigExplosion' : 'explosion');
+    if (debug.kills.length < 500) debug.kills.push({ type: k.type, score: k.score });
+    if (k.type === 'prize') pickups.drop('life', k.x, 4, k.z);
+    else if (allowDrop) {
+      const kind = rollDrop(G.rng, G.sinceDrop);
+      if (kind && pickups.drop(kind, k.x, Math.max(k.y, 3), k.z)) G.sinceDrop = 0;
+    }
+  }
+}
+
+function collect(kind) {
+  const p = player.position;
+  const effects = pickupState.collect(kind);
+  fx.burst('pickup', p.x, p.y, p.z + 4);
+  audio.sfx(kind === 'shield' ? 'shield' : 'pickup');
+  if (kind !== 'life') hud.banner(PICKUP_BANNERS[kind] ?? kind.toUpperCase());
+  for (const e of effects) {
+    if (e === 'bomb') { fx.burst('bomb', p.x, p.y, p.z); audio.sfx('bomb'); handleKills(enemies.clearVisible(player), false); }
+    else if (e === 'life') grantLife();
+  }
+}
+
+function damage() {
+  const p = player.position;
+  if (pickupState.absorbHit()) {
+    fx.burst('shieldBurst', p.x, p.y, p.z); audio.sfx('shield');
+    handleKills(enemies.clearVisible(player, CONFIG.shieldBurstRadius), false);
+    player.grantInvulnerability(0.9);
+    return;
+  }
+  if (!player.hit()) return;
+  fx.burst('bigExplosion', p.x, p.y, p.z); audio.sfx('playerDeath'); hud.hurt();
+  pickupState.reset();
+  enemies.clearVisible(player, 40);          // breathing room, no score
+  if (player.lives <= 0) gameOver();
+}
+
+enemies.onHit = (x, y, z) => { fx.burst('spark', x, y, z); audio.sfx('hit'); };
+enemies.onBurst = () => { fx.shake(0.3); audio.sfx('explosion'); };
+world.onGate = (sec) => {
+  if (G.state !== 'play') return;
+  const p = player.position;
+  fx.burst('gate', p.x, p.y, p.z + 20); audio.sfx('shield'); hud.banner(BIOME_BANNERS[sec.biome] ?? '');
+};
+world.onLevel = (level) => { if (G.state === 'play') audio.music.setLevel(level); };
+const onPlayerShot = (x, y, z) => { audio.sfx('shot'); fx.burst('muzzle', x, y, z + 3); };
+const onShotBlocked = (x, y, z) => { fx.burst('block', x, y, z - 1.5); };
+
+// ---------------------------------------------------------------- simulation
+function tick(dt, inp) {
+  const p = player.position;
+  G.tickCount++; G.sinceDrop += dt;
+
+  player.speed += (rules.speedForLevel(world.level) - player.speed) * Math.min(1, dt * 0.8);
+  player.fireRate = CONFIG.fireRate * (pickupState.weapon === 'rapid' ? CONFIG.rapidFactor : 1);
+  player.shotPattern = pickupState.weapon === 'spread' ? 'spread' : 'single';
+  player.update(dt, inp, onPlayerShot);
+
+  world.update(dt, p.z);
+  const spawns = world.pendingSpawns(p.z);
+  for (let i = 0; i < spawns.length; i++) enemies.spawn(spawns[i]);
+  enemies.update(dt, player, world.level);
+
+  const shots = player.shots();
+  world.blockShots(shots, onShotBlocked);
+  handleKills(enemies.resolveShots(shots), true);
+
+  const got = pickups.update(dt, player);
+  for (let i = 0; i < got.length; i++) collect(got[i]);
+
+  if (!player.invulnerable) {
+    const kind = world.collisionKind(player);
+    if (kind === 1) debug.rowHits++; else if (kind === 2) debug.structHits++;
+    if ((kind !== 0 || enemies.hitsPlayer(player)) && !debug.invincible) damage();
+  }
+  pickupState.tick(dt);
+
+  // effects that follow the simulation
+  if (G.tickCount % 2 === 0) {
+    for (let i = 0; i < shots.length; i++) { const s = shots[i]; if (s.active) fx.trail(s.x, s.y, s.z - 2, 4); }
+    fx.exhaust(p.x, p.y, p.z, player.speed);
+  }
+  if (G.tickCount % 3 === 0) fx.ambient(p.x, 0, p.z, 1, AMBIENT[world.biome] ?? 4);
+
+  const wall = world.nextWallDistance(p.z);
+  const warnAt = CONFIG.minReactionSeconds * player.speed;
+  if (wall < warnAt && !G.wallWarned) { G.wallWarned = true; audio.sfx('wallWarning'); }
+  else if (wall > warnAt) G.wallWarned = false;
+}
+
+/** Advance the simulation by `seconds` in fixed steps, ignoring wall-clock time. */
+function step(seconds) {
+  const inp = input.poll();
+  const n = Math.round(seconds / CONFIG.fixedDt);
+  for (let i = 0; i < n && G.state === 'play'; i++) tick(CONFIG.fixedDt, inp);
+}
+
+// ---------------------------------------------------------------- camera / resize
+function updateCamera(dt, snap = false) {
+  const p = player.position;
+  const k = snap ? 1 : Math.min(1, CONFIG.cameraLag * dt);
+  cam.x += (p.x * cam.follow - cam.x) * k;
+  cam.y += (p.y * CONFIG.cameraHeightFollow + CONFIG.cameraUp - cam.y) * k;
+  camera.position.set(cam.x + fx.shakeX, cam.y + fx.shakeY, CONFIG.cameraBack);
+  camera.rotation.set(-CONFIG.cameraPitch, 0, -player.roll * 0.1);
+}
+function attractCamera(time) {
+  camera.position.set(Math.sin(time * 0.23) * 12, 15 + Math.sin(time * 0.31) * 4, CONFIG.cameraBack);
+  camera.rotation.set(-CONFIG.cameraPitch * 0.7, 0, Math.sin(time * 0.23) * -0.02);
+}
+
+function resize() {
+  const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+  const aspect = w / h;
+  const need = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(rad(36)) / aspect));   // keep at least 72 degrees across
+  camera.fov = clamp(Math.max(CONFIG.cameraFov, need), CONFIG.cameraFov, CONFIG.cameraMaxFov);
+  camera.aspect = aspect;
+  camera.updateProjectionMatrix();
+  const halfWidth = CONFIG.cameraBack * Math.tan(rad(camera.fov / 2)) * aspect;
+  cam.follow = clamp(1 - (0.86 * halfWidth - CONFIG.shipHalfExtents.hw - 1) / CONFIG.corridorHalfWidth, CONFIG.cameraFollowX, 0.97);
+  fx.resize(w, h);
+}
+
+const probe = new THREE.PerspectiveCamera();
+const v = new THREE.Vector3();
+/** True if the ship is fully on screen at every corner of the play corridor. */
+function corridorOnScreen() {
+  probe.copy(camera);
+  const s = CONFIG.shipHalfExtents;
+  const top = CONFIG.bands * CONFIG.bandHeight - 1.2;
+  for (const px of [-CONFIG.corridorHalfWidth, CONFIG.corridorHalfWidth]) for (const py of [CONFIG.shipMinY, top]) {
+    probe.position.set(px * cam.follow, py * CONFIG.cameraHeightFollow + CONFIG.cameraUp, CONFIG.cameraBack);
+    probe.rotation.set(-CONFIG.cameraPitch, 0, 0);
+    probe.updateMatrixWorld(true);
+    for (const dx of [-s.hw, s.hw]) for (const dy of [-s.hh, s.hh]) {
+      v.set(px + dx, py + dy, 0).project(probe);
+      if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || v.z > 1) return false;
+    }
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------- frame
+function render(dt) {
+  const front = G.state === 'boot' || G.state === 'title';
+  const origin = front ? G.attractZ : player.position.z;
+  const time = fx.time();
+  fx.update(G.state === 'pause' ? 0 : dt, origin);
+  if (front) attractCamera(time); else updateCamera(dt);
+
+  world.render(time, origin, camera);
+  player.render(time, pickupState.shield);
+  enemies.render(time, origin);
+  pickups.render(time, origin);
+
+  hud.tick(dt);
+  if (!front) {
+    hud.update({
+      score: G.score, highScore: Math.max(G.highScore, G.score), lives: player.lives, level: world.level, band: player.band,
+      y: player.position.y, weapon: pickupState.weapon, weaponRemaining: pickupState.weaponRemaining, shield: pickupState.shield,
+    });
+  }
+
+  if (G.state === 'boot' && title.opaque()) { renderer.setRenderTarget(null); renderer.clear(); }
+  else fx.render();
+  if (front) {
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    title.render(camera.aspect);
+    renderer.autoClear = true;
+  }
+}
+
+function frame(ms) {
+  const dt = Math.min(CONFIG.maxFrameDt, Math.max(0, ms / 1000));
+  const inp = input.poll();
+  const any = input.anyCount();
+  const anyKey = any !== lastAny; lastAny = any;
+  const pauseEdge = inp.pause && !prev.pause, muteEdge = inp.mute && !prev.mute;
+  prev.fire = inp.fire; prev.pause = inp.pause; prev.mute = inp.mute;
+  if (muteEdge) audio.setMuted(!audio.muted);
+  G.stateT += dt;
+
+  switch (G.state) {
+    case 'boot':
+      title.update(dt, anyKey);
+      if (!title.opaque()) { G.attractZ += 75 * dt; world.update(dt, G.attractZ, true); }
+      break;
+    case 'title':
+      title.update(dt, false);
+      G.attractZ += 75 * dt; world.update(dt, G.attractZ, true);
+      if (!inp.fire) G.armed = true;
+      else if (G.armed && G.stateT > 0.3) startRun();
+      break;
+    case 'play':
+      if (pauseEdge) { setState('pause'); break; }
+      if (!FD.manual) {
+        acc += dt;
+        while (acc >= CONFIG.fixedDt && G.state === 'play') { tick(CONFIG.fixedDt, inp); acc -= CONFIG.fixedDt; }
+      }
+      break;
+    case 'pause':
+      if (pauseEdge) setState('play');
+      break;
+    case 'gameover':
+      if (!inp.fire) G.armed = true;
+      if (G.stateT > 1) { hud.allowContinue(); if ((G.armed && inp.fire) || anyKey) toTitle(); }
+      break;
+    default: break;
+  }
+  render(dt);
+}
+
+let lastNow = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  const ms = lastNow ? now - lastNow : 16;
+  lastNow = now;
+  frame(ms);
+  if (G.state === 'play' && !FD.manual) {
+    const level = quality.sample(ms);
+    if (level !== fx.qualityTier()) fx.applyQuality(level);
+  }
+}
+
+// ---------------------------------------------------------------- wiring
+input.onGesture(() => { audio.unlock(); });
+title.onLogo = () => { audio.music.start(); setState('title'); };
+window.addEventListener('resize', resize);
+document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play') setState('pause'); });
+
+/** Debug and test handle. */
+const FD = {
+  ready: false,
+  manual: false,           // true: the animation loop renders but does not advance the simulation
+  G, CONFIG, rules, debug, input, player, world, enemies, pickups, pickupState, fx, audio, title, hud,
+  get state() { return G.state; },
+  get score() { return G.score; }, set score(n) { G.score = n; },
+  get highScore() { return G.highScore; },
+  setState, startRun, toTitle, warp, step, frame, collect, corridorOnScreen,
+  crtActive: () => title.crtActive(),
+  spawn: (type, dz, band, x) => enemies.spawn({ type, band, x, z: player.position.z + dz, pattern: 'single', phase: 0 }),
+  dropPickup: (kind, dz, x, y) => pickups.drop(kind, x, y, player.position.z + dz),
+  /** Renders a frame and returns how many distinct colours a 6x6 sample of the canvas holds. */
+  snapshotColors() {
+    render(0);
+    const gl = renderer.getContext();
+    const px = new Uint8Array(4), seen = new Set();
+    for (let i = 1; i <= 6; i++) for (let j = 1; j <= 6; j++) {
+      gl.readPixels(Math.floor((gl.drawingBufferWidth * i) / 7), Math.floor((gl.drawingBufferHeight * j) / 7), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      seen.add(px.join(','));
+    }
+    return seen.size;
+  },
+};
+window.__fd = FD;
+
+resize();
+player.visible = false;
+world.reset(((Math.random() * 1e9) | 0) + 1, 0, { empty: true });
+title.start();
+setState('boot');
+const fail = document.getElementById('loadfail');
+if (fail) fail.style.display = 'none';
+FD.ready = true;
+requestAnimationFrame(loop);

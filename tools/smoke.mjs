@@ -1,0 +1,289 @@
+// Headless smoke test: serves the project, maps the CDN to node_modules, drives the game
+// through its debug handle (window.__fd) and fails on any console or page error.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SHOTS = process.argv.includes('--shots');
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+const CDN = 'https://cdn.jsdelivr.net/npm/three@0.170.0/';
+
+const server = http.createServer((req, res) => {
+  const rel = decodeURIComponent(req.url.split('?')[0]);
+  const file = path.join(ROOT, rel === '/' ? 'index.html' : rel);
+  if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream' });
+  fs.createReadStream(file).pipe(res);
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const URL_ = `http://127.0.0.1:${server.address().port}/`;
+
+const launchArgs = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=user-gesture-required'];
+let browser;
+try { browser = await chromium.launch({ args: launchArgs }); }
+catch { browser = await chromium.launch({ channel: 'chrome', args: launchArgs }); }
+
+let failed = 0;
+const results = [];
+function check(name, ok, detail = '') {
+  results.push(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || !detail ? '' : `  — ${detail}`}`);
+  if (!ok) failed++;
+}
+
+async function open(init) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g|ERR_FAILED|ERR_ABORTED|Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  page.on('pageerror', (e) => errors.push(String(e.stack || e)));
+  await page.route(`${CDN}**`, (route) => {
+    const file = path.join(ROOT, 'node_modules/three', route.request().url().slice(CDN.length));
+    if (!fs.existsSync(file)) return route.abort();
+    route.fulfill({ status: 200, contentType: 'text/javascript', body: fs.readFileSync(file) });
+  });
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+  if (init) await page.addInitScript(init);
+  await page.goto(URL_);
+  await page.waitForFunction(() => window.__fd && window.__fd.ready === true, null, { timeout: 15000 }).catch(() => {});
+  return { page, errors, context };
+}
+const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(ROOT, `smoke-${name}.png`) }); };
+const fd = (page, fn, arg) => page.evaluate(fn, arg);
+
+try {
+  // ---------------------------------------------------------------- boot / title
+  const { page, errors } = await open();
+  check('page boots and exposes __fd', await fd(page, () => !!(window.__fd && window.__fd.ready)));
+  check('initial state is boot', await fd(page, () => __fd.state) === 'boot');
+  check('CRT is active during boot', await fd(page, () => __fd.crtActive()) === true);
+  await page.waitForTimeout(2500);
+  check('boot text names the Kosmotron 16', await fd(page, () => __fd.title.lines().join('\n').includes('KOSMOTRON 16')));
+  check('audio is silent before interaction', await fd(page, () => __fd.audio.state()) !== 'running');
+  check('sfx before unlock do not throw', await fd(page, () => { for (const n of ['shot', 'hit', 'explosion', 'bigExplosion', 'pickup', 'shield', 'bomb', 'life', 'playerDeath', 'wallWarning', 'beep', 'loadNoise']) __fd.audio.sfx(n); return true; }));
+  await shot(page, '1-boot');
+  await page.keyboard.press('Enter');
+  const loading = await page.waitForFunction(() => __fd.title.lines().join('\n').includes('LOADING \u2592\u2592'), null, { timeout: 12000 }).then(() => true, () => false);
+  await shot(page, '2-loading');
+  check('boot text shows the load line', loading);
+  const toTitle = await page.waitForFunction(() => __fd.state === 'title', null, { timeout: 12000 }).then(() => true, () => false);
+  check('key press leads to title within 12 s', toTitle);
+  check('audio runs after interaction', await fd(page, () => __fd.audio.state()) === 'running');
+  check('CRT is off on the logo screen', await fd(page, () => __fd.crtActive()) === false);
+  await page.waitForTimeout(600);
+  await shot(page, '3-title');
+  await page.keyboard.down('Space');
+  const toPlay = await page.waitForFunction(() => __fd.state === 'play', null, { timeout: 4000 }).then(() => true, () => false);
+  await page.keyboard.up('Space');
+  check('fire starts the game', toPlay);
+  check('canvas is not blank', await fd(page, () => __fd.snapshotColors()) > 3);
+
+  // ---------------------------------------------------------------- movement
+  await fd(page, () => { __fd.manual = true; __fd.startRun(1, { empty: true }); });
+  let a = await fd(page, () => ({ ...__fd.player.position }));
+  await page.keyboard.down('KeyD');
+  await fd(page, () => __fd.step(1));
+  let b = await fd(page, () => ({ ...__fd.player.position, W: __fd.CONFIG.corridorHalfWidth, v: __fd.CONFIG.baseSpeed }));
+  check('holding D moves right inside the corridor', b.x > a.x + 5 && b.x <= b.W + 1e-6, JSON.stringify(b));
+  check('ship advances at base speed', Math.abs(b.z - a.z - b.v) < b.v * 0.05, `${b.z - a.z}`);
+  await fd(page, () => __fd.step(3));
+  check('ship stops at the corridor edge', await fd(page, () => __fd.player.position.x <= __fd.CONFIG.corridorHalfWidth + 1e-6));
+  check('ship banks into the strafe', await fd(page, () => Math.abs(__fd.player.roll) > 0.3));
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  check('blur clears held keys', await fd(page, () => __fd.input.poll().x) === 0);
+  await page.keyboard.up('KeyD');
+  const band0 = await fd(page, () => __fd.player.band);
+  await page.keyboard.down('KeyW');
+  await fd(page, () => __fd.step(1.2));
+  await page.keyboard.up('KeyW');
+  check('holding W raises the band', await fd(page, () => __fd.player.band) > band0);
+
+  // ---------------------------------------------------------------- loop robustness
+  a = await fd(page, () => __fd.player.position.z);
+  await fd(page, () => { __fd.manual = false; __fd.frame(5000); __fd.manual = true; });
+  b = await fd(page, () => ({ z: __fd.player.position.z, max: __fd.CONFIG.maxFrameDt * __fd.CONFIG.baseSpeed * 2.3 }));
+  check('a 5 s frame gap is clamped', b.z - a <= b.max, `${b.z - a}`);
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  check('hidden tab pauses the game', await fd(page, () => __fd.state) === 'pause');
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: false, configurable: true }); __fd.setState('play'); });
+  for (const [w, h] of [[400, 900], [2400, 600], [1280, 720]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(150);
+    check(`corridor stays on screen at ${w}x${h}`, await fd(page, () => __fd.corridorOnScreen()));
+  }
+
+  // ---------------------------------------------------------------- world: no safe altitude
+  for (let band = 0; band < 4; band++) {
+    const hits = await fd(page, (band) => {
+      __fd.startRun(1, { noSpawns: true, invincible: true });
+      __fd.warp(1);
+      __fd.player.teleport(0, (band + 0.5) * __fd.CONFIG.bandHeight);
+      __fd.step(21);
+      return __fd.debug.rowHits + __fd.debug.structHits;
+    }, band);
+    check(`parking in band ${band} through a fortress section crashes`, hits > 0, `hits ${hits}`);
+  }
+  const path_ = await fd(page, () => {
+    __fd.startRun(1, { noSpawns: true, invincible: true, noStructures: true });
+    __fd.warp(1);
+    const H = __fd.CONFIG.bandHeight;
+    let rows = 0;
+    for (let i = 0; i < 21 * 20; i++) {
+      const next = __fd.world.activeRows().find((r) => r.z > __fd.player.position.z - 4);
+      if (next) { __fd.player.teleport(next.gaps[0].x, (next.gaps[0].band + 0.5) * H); rows++; }
+      __fd.step(0.05);
+    }
+    return { hits: __fd.debug.rowHits, rows };
+  });
+  check('flying through the gap centres never crashes', path_.hits === 0 && path_.rows > 0, JSON.stringify(path_));
+  await fd(page, () => { __fd.startRun(1, { invincible: true }); __fd.warp(1); __fd.fx.applyQuality(0); __fd.player.teleport(0, 24); __fd.step(4); __fd.frame(16); });
+  await shot(page, '4-fortress');
+
+  // ---------------------------------------------------------------- shooting, score, lives
+  const H = await fd(page, () => __fd.CONFIG.bandHeight);
+  const fire = async (seconds) => { await page.keyboard.down('Space'); await fd(page, (s) => __fd.step(s), seconds); await page.keyboard.up('Space'); };
+  await fd(page, (H) => { __fd.startRun(1, { empty: true }); __fd.player.teleport(0, 2.5 * H); __fd.spawn('drone', 70, 2, 0); }, H);
+  await fire(0.8);
+  let k = await fd(page, () => ({ kills: __fd.debug.kills.slice(), score: __fd.score, expect: __fd.rules.scoreForKill('drone', 0) }));
+  check('a drone in the same band is killed for the rule score', k.kills.length === 1 && k.kills[0].type === 'drone' && k.score === k.expect, JSON.stringify(k));
+  await fd(page, (H) => { __fd.startRun(1, { empty: true, invincible: true }); __fd.player.teleport(0, 0.5 * H); __fd.spawn('drone', 70, 2, 0); }, H);
+  await fire(1.2);
+  check('a drone two bands up cannot be hit', await fd(page, () => __fd.debug.kills.length) === 0);
+  await fd(page, (H) => { __fd.startRun(1, { empty: true }); __fd.player.teleport(0, 3.5 * H); __fd.spawn('target', 90, 0, 0); }, H);
+  await fire(1.6);
+  check('a ground target cannot be hit from band 3', await fd(page, () => __fd.debug.kills.length) === 0);
+  await fd(page, (H) => { __fd.startRun(1, { empty: true }); __fd.player.teleport(0, 0.5 * H); __fd.spawn('target', 90, 0, 0); }, H);
+  await fire(1.0);
+  check('a ground target is hit from the deck band', await fd(page, () => __fd.debug.kills.length === 1 && __fd.debug.kills[0].type === 'target'));
+  await fd(page, (H) => { __fd.startRun(1, { empty: true }); __fd.score = 19990; __fd.player.teleport(0, 2.5 * H); __fd.spawn('drone', 70, 2, 0); }, H);
+  await fire(0.8);
+  check('crossing 20,000 points grants a life', await fd(page, () => __fd.player.lives) === 4);
+
+  // ---------------------------------------------------------------- pickups
+  await fd(page, (H) => { __fd.startRun(1, { empty: true }); __fd.collect('spread'); __fd.player.teleport(0, 1.5 * H); __fd.spawn('drone', 110, 2, 0); }, H);
+  await fire(1.0);
+  check('spread reaches the neighbouring band', await fd(page, () => __fd.debug.kills.length) === 1);
+  await fd(page, (H) => { __fd.startRun(1, { empty: true }); __fd.collect('rapid'); }, H);
+  await fire(1.0);
+  const rapidShots = await fd(page, () => __fd.debug.shotsFired);
+  await fd(page, () => __fd.startRun(1, { empty: true }));
+  await fire(1.0);
+  check('rapid triples the fire rate', Math.abs(rapidShots / (await fd(page, () => __fd.debug.shotsFired)) - 3) < 0.6);
+  k = await fd(page, (H) => {
+    __fd.startRun(1, { empty: true }); __fd.collect('shield'); __fd.player.teleport(0, 2.5 * H); __fd.spawn('drone', 6, 2, 0); __fd.step(0.4);
+    return { lives: __fd.player.lives, shield: __fd.pickupState.shield };
+  }, H);
+  check('shield absorbs one hit', k.lives === 3 && k.shield === false, JSON.stringify(k));
+  k = await fd(page, (H) => {
+    __fd.startRun(1, { empty: true }); __fd.player.teleport(0, 0.5 * H);
+    for (let i = 0; i < 5; i++) __fd.spawn('drone', 150 + i * 10, 2, -20 + i * 10);
+    __fd.step(0.1); __fd.collect('bomb'); __fd.step(0.1);
+    return __fd.debug.kills.length;
+  }, H);
+  check('bomb clears every visible enemy', k === 5, `kills ${k}`);
+  k = await fd(page, () => { __fd.startRun(1, { empty: true }); __fd.collect('life'); return __fd.player.lives; });
+  check('1-UP adds a life', k === 4);
+  k = await fd(page, (H) => {
+    __fd.startRun(1, { empty: true }); __fd.player.teleport(0, 2.5 * H); __fd.dropPickup('rapid', 40, 0, 2.5 * H); __fd.step(1.5);
+    return __fd.pickupState.weapon;
+  }, H);
+  check('flying through a dropped pickup collects it', k === 'rapid', k);
+
+  // ---------------------------------------------------------------- effects
+  k = await fd(page, () => {
+    __fd.startRun(1, { empty: true });
+    for (let i = 0; i < 200; i++) __fd.fx.burst('explosion', (i % 20) * 3 - 30, 5 + (i % 7) * 3, __fd.player.position.z + 40 + i);
+    __fd.frame(16);
+    const live = __fd.fx.liveParticles();
+    __fd.fx.applyQuality(4); __fd.frame(16); __fd.frame(16);
+    const noBloom = __fd.fx.bloomEnabled();
+    __fd.fx.applyQuality(0); __fd.frame(16);
+    return { live, noBloom, max: __fd.CONFIG.maxParticles };
+  });
+  check('200 explosions stay inside the particle pool', k.live > 1000 && k.live <= k.max, JSON.stringify(k));
+  check('lowest quality tier renders without bloom', k.noBloom === false);
+  await fd(page, (H) => {
+    __fd.fx.applyQuality(0); __fd.startRun(5, { invincible: true }); __fd.warp(14); __fd.collect('rapid'); __fd.player.teleport(4, 2.5 * H);
+  }, H);
+  await page.keyboard.down('Space');
+  for (let i = 0; i < 40; i++) await fd(page, () => { __fd.step(0.1); __fd.frame(16); });
+  await shot(page, '5-dense');
+  await page.keyboard.up('Space');
+
+  // ---------------------------------------------------------------- soak: a long unattended run
+  k = await fd(page, () => {
+    __fd.startRun(77, { invincible: true });
+    const keysets = [['KeyD'], ['KeyW'], ['KeyA', 'KeyS'], [], ['KeyS'], ['KeyD', 'KeyW'], ['KeyA']];
+    let maxEnemies = 0;
+    for (let i = 0; i < 300; i++) {
+      for (const c of ['KeyW', 'KeyA', 'KeyS', 'KeyD']) window.dispatchEvent(new KeyboardEvent('keyup', { code: c }));
+      for (const c of keysets[i % keysets.length]) window.dispatchEvent(new KeyboardEvent('keydown', { code: c }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
+      if (i % 40 === 0) __fd.collect(['spread', 'rapid', 'shield', 'bomb'][(i / 40) % 4]);
+      __fd.step(0.5);
+      if (i % 10 === 0) __fd.frame(16);
+      maxEnemies = Math.max(maxEnemies, __fd.enemies.activeCount());
+    }
+    for (const c of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space']) window.dispatchEvent(new KeyboardEvent('keyup', { code: c }));
+    return { level: __fd.world.level, kills: __fd.debug.kills.length, score: __fd.score, maxEnemies, speed: __fd.player.speed, cap: __fd.CONFIG.baseSpeed * __fd.CONFIG.speedCapFactor, state: __fd.state };
+  });
+  check('150 s soak run stays healthy', k.state === 'play' && k.level >= 6 && k.kills > 20 && k.maxEnemies < 250 && k.speed <= k.cap + 1e-6, JSON.stringify(k));
+
+  // ---------------------------------------------------------------- HUD, mute, game over
+  k = await fd(page, (H) => {
+    __fd.startRun(1, { empty: true }); __fd.player.teleport(0, 0.5 * H); __fd.frame(16);
+    const low = document.getElementById('alt-marker').style.bottom;
+    __fd.player.teleport(0, 3.5 * H); __fd.frame(16);
+    return [low, document.getElementById('alt-marker').style.bottom, document.getElementById('score').textContent];
+  }, H);
+  check('altimeter marker follows the ship', k[0] !== k[1] && parseFloat(k[1]) > parseFloat(k[0]), JSON.stringify(k));
+  await fd(page, () => { __fd.manual = false; });
+  // the software renderer is slow, so wait on state instead of on the clock
+  const until = (fn) => page.waitForFunction(fn, null, { timeout: 40000 }).then(() => true, () => false);
+  const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
+  await page.keyboard.press('KeyM');
+  check('M toggles mute', await until(() => __fd.audio.muted === true));
+  await settle();
+  await page.keyboard.press('KeyM');
+  await until(() => __fd.audio.muted === false);
+  await settle();
+  await page.keyboard.press('Escape');
+  check('Esc pauses', await until(() => __fd.state === 'pause'));
+  await settle();
+  await page.keyboard.press('Escape');
+  check('Esc resumes', await until(() => __fd.state === 'play'));
+  await fd(page, (H) => { __fd.manual = true; __fd.startRun(1, { empty: true }); __fd.player.lives = 1; __fd.player.teleport(0, 2.5 * H); __fd.spawn('drone', 6, 2, 0); __fd.step(0.5); __fd.frame(16); }, H);
+  check('losing the last life ends the game', await fd(page, () => __fd.state) === 'gameover');
+  await shot(page, '6-gameover');
+  await fd(page, () => { __fd.manual = false; });
+  await until(() => document.getElementById('go-continue').style.visibility === 'visible');
+  await settle();
+  await page.keyboard.press('Space');
+  check('game over returns to the logo screen, not the boot', await until(() => __fd.state === 'title' && __fd.crtActive() === false));
+  check('no console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+
+  // ---------------------------------------------------------------- broken localStorage
+  const broken = await open(() => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('denied'); } }); });
+  k = await fd(broken.page, () => {
+    if (!window.__fd) return 'no __fd';
+    __fd.manual = true; __fd.startRun(1, { empty: true }); __fd.step(0.5);
+    __fd.player.lives = 1; __fd.spawn('drone', 6, __fd.player.band, __fd.player.position.x); __fd.score = 500; __fd.step(0.5); __fd.frame(16);
+    return __fd.state;
+  }).catch((e) => String(e));
+  check('game runs and ends with localStorage throwing', k === 'gameover' && broken.errors.length === 0, `${k} ${broken.errors.slice(0, 2).join(' | ')}`);
+
+  // ---------------------------------------------------------------- no gamepad API
+  const nopad = await open(() => { Object.defineProperty(Navigator.prototype, 'getGamepads', { value() { throw new Error('blocked'); } }); });
+  k = await fd(nopad.page, () => { if (!window.__fd) return null; __fd.manual = true; __fd.startRun(1, { empty: true }); __fd.step(0.2); return __fd.input.poll(); }).catch((e) => String(e));
+  check('a blocked Gamepad API falls back to keyboard silently', k && k.x === 0 && nopad.errors.length === 0, JSON.stringify(k));
+} catch (e) {
+  check('smoke script ran to the end', false, String(e.stack || e));
+}
+
+console.log(results.join('\n'));
+console.log(`\n${results.length - failed}/${results.length} checks passed`);
+await browser.close();
+server.close();
+process.exit(failed ? 1 : 0);

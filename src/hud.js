@@ -1,0 +1,68 @@
+// DOM HUD: score, lives, level, altimeter, pickup chips, banners and overlays.
+import { CONFIG } from './config.js';
+
+const pad = (n, len) => String(Math.max(0, Math.floor(n))).padStart(len, '0');
+const SHIP_SVG = '<svg viewBox="0 0 24 20"><path d="M12 0 L15 11 L24 17 L14 16 L12 20 L10 16 L0 17 L9 11 Z" fill="#cfe6ff"/></svg>';
+const WEAPON_NAMES = { spread: 'SPREAD', rapid: 'RAPID' };
+
+export function createHud(root = document) {
+  const $ = (id) => root.getElementById(id);
+  const el = {
+    hud: $('hud'), score: $('score'), hi: $('hiscore'), lives: $('lives'), level: $('level'),
+    marker: $('alt-marker'), segs: Array.from(root.querySelectorAll('#altimeter .seg')),
+    chipWeapon: $('chip-weapon'), weaponName: $('weapon-name'), weaponBar: $('weapon-bar'), chipShield: $('chip-shield'),
+    banner: $('banner'), pause: $('pause'), gameover: $('gameover'), titleUi: $('title-ui'), titleHi: $('title-hi'),
+    goScore: $('go-score'), goHi: $('go-hi'), goLevel: $('go-level'), goNew: $('go-new'), goContinue: $('go-continue'),
+    scanlines: $('scanlines'), tint: $('tint'),
+  };
+  const last = { score: -1, hi: -1, lives: -1, level: -1, band: -1, weapon: '', shield: null };
+  const maxY = CONFIG.bands * CONFIG.bandHeight;
+  let tint = 0;
+
+  return {
+    show(on) { el.hud.style.display = on ? 'block' : 'none'; el.scanlines.style.opacity = on ? '1' : '0'; },
+
+    /** @param s {{score,highScore,lives,level,band,y,weapon,weaponRemaining,shield}} */
+    update(s) {
+      if (s.score !== last.score) { el.score.textContent = pad(s.score, 7); last.score = s.score; }
+      if (s.highScore !== last.hi) { el.hi.textContent = pad(s.highScore, 7); last.hi = s.highScore; }
+      if (s.lives !== last.lives) { el.lives.innerHTML = SHIP_SVG.repeat(Math.max(0, s.lives)); last.lives = s.lives; }
+      if (s.level !== last.level) { el.level.textContent = pad(s.level + 1, 2); last.level = s.level; }
+      if (s.band !== last.band) { el.segs.forEach((seg, i) => seg.classList.toggle('on', i === s.band)); last.band = s.band; }
+      el.marker.style.bottom = `${Math.max(0, Math.min(100, (s.y / maxY) * 100)).toFixed(1)}%`;
+      if (s.weapon !== last.weapon) {
+        el.chipWeapon.classList.toggle('on', s.weapon !== 'none');
+        if (s.weapon !== 'none') el.weaponName.textContent = WEAPON_NAMES[s.weapon] ?? s.weapon.toUpperCase();
+        last.weapon = s.weapon;
+      }
+      if (s.weapon !== 'none') el.weaponBar.style.transform = `scaleX(${Math.max(0, s.weaponRemaining / CONFIG.pickupSeconds).toFixed(3)})`;
+      if (s.shield !== last.shield) { el.chipShield.classList.toggle('on', !!s.shield); last.shield = s.shield; }
+    },
+
+    /** Big chrome text across the screen for a moment. */
+    banner(text) {
+      el.banner.textContent = text;
+      el.banner.classList.remove('show');
+      void el.banner.offsetWidth;   // restart the CSS animation
+      el.banner.classList.add('show');
+    },
+
+    /** Red edge tint when the ship is hit; decays in tick(). */
+    hurt() { tint = 1; },
+    tick(dt) { if (tint > 0) { tint = Math.max(0, tint - dt * 1.6); el.tint.style.opacity = tint.toFixed(3); } },
+
+    showPause(on) { el.pause.classList.toggle('show', on); },
+    showTitle(on, highScore = 0) { el.titleUi.classList.toggle('show', on); if (on) el.titleHi.textContent = pad(highScore, 7); },
+    showGameOver(info) {
+      el.gameover.classList.toggle('show', !!info);
+      if (!info) return;
+      el.goScore.textContent = pad(info.score, 7);
+      el.goHi.textContent = pad(info.highScore, 7);
+      el.goLevel.textContent = pad(info.level + 1, 2);
+      el.goNew.classList.toggle('show', !!info.isNew);
+      el.goContinue.style.visibility = 'hidden';
+    },
+    allowContinue() { el.goContinue.style.visibility = 'visible'; },
+    hide() { el.hud.style.display = 'none'; el.scanlines.style.opacity = '0'; },
+  };
+}

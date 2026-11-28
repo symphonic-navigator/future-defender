@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Future Defender</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Press+Start+2P&display=swap" rel="stylesheet">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+<style>
+  :root {
+    --band0: #ffb000; --band1: #3cff7a; --band2: #2ee6ff; --band3: #a97bff;
+    --signal: #ff1a6e; --ink: #f4f7ff; --chrome: #cfe6ff; --hot: #ff5aa8; --gold: #ffd36e;
+    --hud-font: "Orbitron", "Eurostile", "Segoe UI", system-ui, sans-serif;
+    --pixel-font: "Press Start 2P", "Lucida Console", "Courier New", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #05020f; overflow: hidden; color: var(--ink); }
+  body { font-family: var(--hud-font); user-select: none; -webkit-user-select: none; cursor: default; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .layer { position: fixed; inset: 0; pointer-events: none; }
+  #scanlines { background: repeating-linear-gradient(to bottom, rgba(0,0,0,0) 0 2px, rgba(0,0,0,.16) 2px 3px); mix-blend-mode: multiply; opacity: 0; }
+  #flash { background: #fff; opacity: 0; }
+  #tint { background: radial-gradient(ellipse at center, rgba(255,26,110,0) 45%, rgba(255,26,110,.55) 100%); opacity: 0; }
+
+  /* ---- HUD ---- */
+  #hud { display: none; font-weight: 900; letter-spacing: .08em; text-shadow: 0 0 10px rgba(46,230,255,.75), 2px 2px 0 rgba(0,0,0,.6); }
+  #hud .label { font-size: clamp(9px, 1.1vw, 13px); font-weight: 700; color: var(--hot); letter-spacing: .28em; display: block; margin-bottom: .2em; text-shadow: 0 0 8px rgba(255,90,168,.7); }
+  #hud .num { font-size: clamp(18px, 2.6vw, 34px); font-style: italic; font-variant-numeric: tabular-nums; }
+  #hud-score { position: absolute; top: 2.2vh; left: 2.4vw; }
+  #hud-hi { position: absolute; top: 2.2vh; left: 50%; transform: translateX(-50%); text-align: center; }
+  #hud-hi .num { color: var(--gold); text-shadow: 0 0 10px rgba(255,211,110,.7), 2px 2px 0 rgba(0,0,0,.6); }
+  #hud-right { position: absolute; top: 2.2vh; right: 2.4vw; text-align: right; }
+  #lives { display: flex; gap: .45em; justify-content: flex-end; height: clamp(18px, 2.6vw, 34px); align-items: center; }
+  #lives svg { height: 78%; width: auto; filter: drop-shadow(0 0 6px rgba(46,230,255,.9)); }
+  #hud-level { margin-top: 1.2vh; }
+  #hud-level .num { font-size: clamp(14px, 1.8vw, 24px); }
+
+  #altimeter { position: absolute; left: 2.4vw; top: 50%; transform: translateY(-50%); height: 38vh; width: clamp(14px, 1.6vw, 22px); display: flex; flex-direction: column-reverse; gap: 4px; }
+  #altimeter .seg { flex: 1; border: 2px solid currentColor; background: rgba(5,2,15,.55); opacity: .55; transform: skewY(-12deg); transition: opacity .08s, background-color .08s; }
+  #altimeter .seg.on { opacity: 1; background: currentColor; box-shadow: 0 0 14px currentColor; }
+  #altimeter .seg:nth-child(1) { color: var(--band0); } #altimeter .seg:nth-child(2) { color: var(--band1); }
+  #altimeter .seg:nth-child(3) { color: var(--band2); } #altimeter .seg:nth-child(4) { color: var(--band3); }
+  #alt-marker { position: absolute; left: 100%; margin-left: 6px; width: 0; height: 0; border-top: 7px solid transparent; border-bottom: 7px solid transparent; border-right: 12px solid #fff; transform: translateY(50%); filter: drop-shadow(0 0 6px #fff); }
+  #alt-label { position: absolute; top: 100%; left: 0; margin-top: 10px; font-size: clamp(8px, .9vw, 11px); letter-spacing: .25em; color: var(--chrome); white-space: nowrap; }
+
+  #pickup { position: absolute; bottom: 4vh; left: 50%; transform: translateX(-50%); display: flex; gap: 1.2vw; align-items: flex-end; }
+  .chip { min-width: clamp(110px, 13vw, 190px); text-align: center; opacity: 0; transition: opacity .15s; }
+  .chip.on { opacity: 1; }
+  .chip .name { font-size: clamp(11px, 1.3vw, 17px); font-style: italic; }
+  .chip .bar { height: 6px; margin-top: 5px; border: 1px solid currentColor; }
+  .chip .bar i { display: block; height: 100%; width: 100%; background: currentColor; box-shadow: 0 0 10px currentColor; transform-origin: left; }
+  #chip-weapon { color: var(--band2); } #chip-shield { color: var(--band1); }
+
+  #banner { position: absolute; top: 24vh; left: 0; right: 0; text-align: center; font-size: clamp(22px, 4.4vw, 60px); font-style: italic; opacity: 0;
+    background: linear-gradient(#fff 0 42%, #6ad 50%, #214 52%, #f5a 60%, #fd6 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+    text-shadow: none; filter: drop-shadow(0 0 14px rgba(255,90,168,.8)); }
+  #banner.show { animation: banner 1.6s ease-out forwards; }
+  @keyframes banner { 0% { opacity: 0; transform: scale(1.6) skewX(-8deg); } 15% { opacity: 1; transform: scale(1) skewX(-8deg); } 75% { opacity: 1; } 100% { opacity: 0; transform: scale(.96) skewX(-8deg); } }
+
+  /* ---- overlays ---- */
+  .overlay { display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .overlay.show { display: flex; }
+  .big { font-size: clamp(30px, 7vw, 96px); font-weight: 900; font-style: italic; line-height: 1;
+    background: linear-gradient(#fff 0 40%, #8cf 49%, #102 51%, #f5a 62%, #fd6 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 0 18px rgba(255,90,168,.9)) drop-shadow(4px 4px 0 rgba(0,0,0,.55)); }
+  .pix { font-family: var(--pixel-font); font-size: clamp(9px, 1.25vw, 15px); line-height: 2; letter-spacing: .04em; text-shadow: 2px 2px 0 #000, 0 0 10px rgba(46,230,255,.6); }
+  .blink { animation: blink 1s steps(2, start) infinite; }
+  @keyframes blink { to { visibility: hidden; } }
+  #pause { background: rgba(5,2,15,.55); }
+  #gameover { background: radial-gradient(ellipse at center, rgba(5,2,15,.35), rgba(5,2,15,.85)); }
+  #gameover .stats { margin: 3vh 0; }
+  #gameover .new { color: var(--gold); display: none; }
+  #gameover .new.show { display: block; }
+
+  #title-ui { justify-content: flex-end; padding-bottom: 5vh; }
+  #title-ui .start { color: var(--gold); margin-bottom: 2.2vh; font-size: clamp(11px, 1.6vw, 20px); }
+  #title-ui table { border-collapse: collapse; margin: 0 auto 1.6vh; }
+  #title-ui td { padding: 0 1.2em; text-align: left; }
+  #title-ui td:first-child { color: var(--hot); text-align: right; }
+  #title-ui .hi { color: var(--chrome); }
+  #title-ui .fine { opacity: .6; font-size: clamp(7px, .85vw, 10px); margin-top: 1vh; }
+  #loadfail { display: none; position: fixed; inset: 0; align-items: center; justify-content: center; padding: 2rem; text-align: center; font-family: var(--pixel-font); font-size: 12px; line-height: 2; color: var(--signal); }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="scanlines" class="layer"></div>
+<div id="tint" class="layer"></div>
+<div id="flash" class="layer"></div>
+
+<div id="hud" class="layer">
+  <div id="hud-score"><span class="label">SCORE</span><span class="num" id="score">0000000</span></div>
+  <div id="hud-hi"><span class="label">HIGH SCORE</span><span class="num" id="hiscore">0000000</span></div>
+  <div id="hud-right">
+    <span class="label">SHIPS</span>
+    <div id="lives"></div>
+    <div id="hud-level"><span class="label">LEVEL</span><span class="num" id="level">01</span></div>
+  </div>
+  <div id="altimeter">
+    <div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div>
+    <div id="alt-marker" style="bottom:0%"></div>
+    <div id="alt-label">ALT</div>
+  </div>
+  <div id="pickup">
+    <div class="chip" id="chip-weapon"><div class="name" id="weapon-name">SPREAD</div><div class="bar"><i id="weapon-bar"></i></div></div>
+    <div class="chip" id="chip-shield"><div class="name">SHIELD</div><div class="bar"><i></i></div></div>
+  </div>
+  <div id="banner"></div>
+</div>
+
+<div id="title-ui" class="layer overlay">
+  <div class="pix start blink">PRESS FIRE TO START</div>
+  <table class="pix">
+    <tr><td>MOVE</td><td>WASD / ARROWS / LEFT STICK</td></tr>
+    <tr><td>FIRE</td><td>SPACE / A / RIGHT TRIGGER</td></tr>
+    <tr><td>PAUSE</td><td>ESC / P / START</td></tr>
+    <tr><td>MUTE</td><td>M</td></tr>
+  </table>
+  <div class="pix hi">HIGH SCORE <span id="title-hi">0000000</span></div>
+  <div class="pix fine">&copy; 1986 TIDESSON COMMUNICATIONS &middot; KEYBOARD OR GAMEPAD REQUIRED</div>
+</div>
+
+<div id="pause" class="layer overlay">
+  <div class="big">PAUSED</div>
+  <div class="pix" style="margin-top:3vh">PRESS ESC OR START TO RESUME</div>
+</div>
+
+<div id="gameover" class="layer overlay">
+  <div class="big">GAME OVER</div>
+  <div class="pix stats">
+    <div class="new blink" id="go-new">NEW HIGH SCORE</div>
+    <div>SCORE <span id="go-score">0</span></div>
+    <div>HIGH SCORE <span id="go-hi">0</span></div>
+    <div>LEVEL <span id="go-level">1</span></div>
+  </div>
+  <div class="pix blink" id="go-continue" style="visibility:hidden">PRESS FIRE</div>
+</div>
+
+<div id="loadfail">FUTURE DEFENDER COULD NOT LOAD ITS 3D ENGINE.<br>CHECK YOUR CONNECTION AND RELOAD.</div>
+<script>
+  window.addEventListener('error', function (e) {
+    var t = e.target;
+    if (window.__fd || !(t === window || (t && t.tagName === 'SCRIPT'))) return;
+    var el = document.getElementById('loadfail'); if (el) el.style.display = 'flex';
+  }, true);
+</script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

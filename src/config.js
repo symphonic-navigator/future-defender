@@ -11,7 +11,7 @@ export const CONFIG = deepFreeze({
   bandHeight: 7,
   corridorHalfWidth: 30,
   shipMinY: 1.6,
-  shipHalfExtents: { hw: 1.6, hh: 0.7, hd: 2.0 },
+  shipHalfExtents: { hw: 1.9, hh: 0.75, hd: 2.2 },
 
   // --- movement ------------------------------------------------------------
   baseSpeed: 60,
@@ -27,8 +27,8 @@ export const CONFIG = deepFreeze({
   // --- camera --------------------------------------------------------------
   cameraFov: 60,
   cameraMaxFov: 78,
-  cameraBack: 16,
-  cameraUp: 7,
+  cameraBack: 13,
+  cameraUp: 6,
   cameraHeightFollow: 0.75,
   cameraFollowX: 0.75,
   cameraPitch: (12 * Math.PI) / 180,
@@ -59,8 +59,8 @@ export const CONFIG = deepFreeze({
   shotRange: 280,
   shotHalfWidth: 0.5,
   shotHalfDepth: 2.2,
-  spreadAngles: [-0.16, -0.08, 0, 0.08, 0.16],
-  spreadBandOffsets: [0, -1, 0, 1, 0],
+  spreadAngles: [0, -0.12, 0.12, 0, 0],       // three shots fan out sideways ...
+  spreadBandOffsets: [0, 0, 0, 1, -1],        // ... and two climb / dive into the neighbouring bands
   dropChance: 0.08,
   dropMinGap: 12,
   dropWeights: { spread: 4, rapid: 4, shield: 3, bomb: 1 },
