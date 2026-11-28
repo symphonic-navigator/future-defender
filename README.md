@@ -109,4 +109,4 @@ Not verifiable in the headless environment, to be confirmed by playing:
 
 ## Licence
 
-To be decided (GPLv3 or AGPLv3).
+Apache License 2.0, see [LICENSE](LICENSE).
