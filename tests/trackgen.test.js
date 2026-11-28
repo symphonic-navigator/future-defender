@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CONFIG } from '../src/config.js';
+import { speedForLevel } from '../src/rules.js';
+import { makeRng, generateSection } from '../src/trackgen.js';
+
+const SEEDS = [1, 42, 20261128];
+const all = (fn) => { for (const seed of SEEDS) { const rng = makeRng(seed); for (let i = 0; i < 60; i++) fn(generateSection(i, rng), seed); } };
+const GROUND = ['target', 'turret', 'flak', 'prize'];
+
+test('kinds alternate and biomes rotate every 3 sections', () => {
+  const rng = makeRng(1);
+  const s = Array.from({ length: 9 }, (_, i) => generateSection(i, rng));
+  assert.deepEqual(s.map((x) => x.kind), ['open', 'fortress', 'open', 'fortress', 'open', 'fortress', 'open', 'fortress', 'open']);
+  assert.deepEqual(s.map((x) => x.biome), ['urban', 'urban', 'urban', 'desert', 'desert', 'desert', 'sea', 'sea', 'sea']);
+  assert.deepEqual(s.map((x) => x.gate), [false, false, false, true, false, false, true, false, false]);
+  assert.deepEqual(s.map((x) => x.level), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+});
+test('section length is sectionSeconds at section speed', () => all((s) => {
+  assert.ok(Math.abs(s.length - CONFIG.sectionSeconds * speedForLevel(s.level)) < 1e-6);
+}));
+test('every row has at least one gap, inside the corridor', () => all((s) => {
+  for (const r of s.rows) {
+    assert.ok(r.gaps.length >= 1);
+    for (const g of r.gaps) {
+      assert.ok(g.band >= 0 && g.band <= 3);
+      assert.ok(g.width >= 2 * CONFIG.shipHalfExtents.hw + 4, 'gap wide enough');
+      assert.ok(g.x - g.width / 2 >= -CONFIG.corridorHalfWidth - 1e-6 && g.x + g.width / 2 <= CONFIG.corridorHalfWidth + 1e-6);
+    }
+  }
+}));
+test('each gap is reachable from the previous gap at section speed', () => all((s) => {
+  const v = speedForLevel(s.level);
+  for (let i = 1; i < s.rows.length; i++) {
+    const t = (s.rows[i].z - s.rows[i - 1].z) / v;
+    const a = s.rows[i - 1].gaps[0], b = s.rows[i].gaps[0];
+    const dx = Math.max(0, Math.abs(a.x - b.x) - (a.width + b.width) / 2 + 2 * CONFIG.shipHalfExtents.hw);
+    assert.ok(dx <= CONFIG.strafeSpeedX * t, `x reach row ${i}`);
+    assert.ok(Math.abs(a.band - b.band) * CONFIG.bandHeight <= CONFIG.strafeSpeedY * t, `y reach row ${i}`);
+  }
+}));
+test('every band is blocked at least once per section', () => all((s) => {
+  const blocked = new Set(s.rows.flatMap((r) => r.blockedBands));
+  assert.deepEqual([...blocked].sort(), [0, 1, 2, 3]);
+}));
+test('blockedBands are exactly the bands without a gap', () => all((s) => {
+  for (const r of s.rows) {
+    const free = new Set(r.gaps.map((g) => g.band));
+    assert.deepEqual([...r.blockedBands].sort(), [0, 1, 2, 3].filter((b) => !free.has(b)));
+  }
+}));
+test('no more than two consecutive primary gaps in the same band', () => all((s) => {
+  for (let i = 2; i < s.rows.length; i++) {
+    const [a, b, c] = [s.rows[i - 2], s.rows[i - 1], s.rows[i]].map((r) => r.gaps[0].band);
+    assert.ok(!(a === b && b === c));
+  }
+}));
+test('rows are spaced at least minReactionSeconds apart at section speed', () => all((s) => {
+  const min = CONFIG.minReactionSeconds * speedForLevel(s.level);
+  assert.ok(s.rows.length === 0 || s.rows[0].z >= min - 1e-6);
+  for (let i = 1; i < s.rows.length; i++) assert.ok(s.rows[i].z - s.rows[i - 1].z >= min - 1e-6);
+  for (const r of s.rows) assert.ok(r.z <= s.length);
+}));
+test('ground spawns sit in band 0; gunships only from level 4; types are known', () => all((s) => {
+  for (const sp of s.spawns) {
+    assert.ok(sp.type in CONFIG.baseScore, sp.type);
+    if (GROUND.includes(sp.type)) assert.equal(sp.band, 0);
+    if (sp.type === 'gunship') assert.ok(s.level >= 4);
+    assert.ok(Math.abs(sp.x) <= CONFIG.corridorHalfWidth);
+    assert.ok(sp.z >= 0 && sp.z <= s.length);
+  }
+}));
+test('at most one prize per 6 sections, in band 0 right behind a wall', () => {
+  for (const seed of SEEDS) {
+    const rng = makeRng(seed);
+    let prizes = 0;
+    for (let i = 0; i < 60; i++) {
+      const s = generateSection(i, rng);
+      const ps = s.spawns.filter((x) => x.type === 'prize');
+      if (i % 6 === 0) prizes = 0;
+      prizes += ps.length;
+      assert.ok(prizes <= 1);
+      for (const p of ps) {
+        assert.equal(p.band, 0);
+        const v = speedForLevel(s.level);
+        assert.ok(s.rows.some((r) => r.type === 'wall' && p.z - r.z > 0 && p.z - r.z <= v * 1.2));
+      }
+    }
+    assert.ok(prizes >= 0);
+  }
+});
+test('prizes do appear', () => {
+  const rng = makeRng(7); let n = 0;
+  for (let i = 0; i < 60; i++) n += generateSection(i, rng).spawns.filter((x) => x.type === 'prize').length;
+  assert.ok(n >= 5);
+});
+test('spawn count grows with level', () => {
+  const count = (idx) => { const rng = makeRng(3); let s; for (let i = 0; i <= idx; i++) s = generateSection(i, rng); return s.spawns.length; };
+  assert.ok(count(20) > count(0));
+  assert.ok(count(21) > count(1));
+});
+test('structures stay in the corridor and away from rows', () => all((s) => {
+  const v = speedForLevel(s.level);
+  for (const st of s.structures) {
+    assert.ok(Math.abs(st.x) + st.w / 2 <= CONFIG.corridorHalfWidth + 1e-6);
+    assert.ok(st.h <= CONFIG.bands * CONFIG.bandHeight);
+    for (const r of s.rows) assert.ok(Math.abs(r.z - st.z) - st.d / 2 >= 0.3 * CONFIG.minReactionSeconds * v - 1e-6);
+  }
+}));
+test('same seed gives identical sections', () => {
+  const a = makeRng(99), b = makeRng(99);
+  for (let i = 0; i < 12; i++) assert.deepEqual(generateSection(i, a), generateSection(i, b));
+});

@@ -1,0 +1,47 @@
+// Pure: merge keyboard and gamepad into one input state.
+const DEAD = 0.18;
+const TRIGGER = 0.3;
+
+function axis(v) {
+  if (!Number.isFinite(v)) return 0;
+  const a = Math.abs(v);
+  if (a < DEAD) return 0;
+  return Math.sign(v) * Math.min(1, (a - DEAD) / (1 - DEAD));
+}
+const pressed = (b) => !!(b && b.pressed);
+const value = (b) => (b && Number.isFinite(b.value) ? b.value : 0);
+const clamp1 = (v) => Math.max(-1, Math.min(1, v));
+
+/**
+ * @param {Set<string>} keys KeyboardEvent.code values currently held
+ * @param {{axes:number[],buttons:{pressed:boolean,value:number}[]}|null} pad standard-mapping gamepad
+ * @returns {{x:number,y:number,fire:boolean,pause:boolean,mute:boolean}} y positive is up
+ */
+export function mergeInput(keys, pad) {
+  let x = 0, y = 0, fire = false, pause = false;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) x += 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) x -= 1;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) y += 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) y -= 1;
+  fire = keys.has('Space');
+  pause = keys.has('Escape') || keys.has('KeyP');
+  const mute = keys.has('KeyM');
+
+  if (pad) {
+    const axes = Array.isArray(pad.axes) || ArrayBuffer.isView(pad.axes) ? pad.axes : [];
+    const b = pad.buttons && typeof pad.buttons.length === 'number' ? pad.buttons : [];
+    x += axis(axes[0]);
+    y -= axis(axes[1]);
+    if (pressed(b[15])) x += 1;
+    if (pressed(b[14])) x -= 1;
+    if (pressed(b[12])) y += 1;
+    if (pressed(b[13])) y -= 1;
+    fire = fire || pressed(b[0]) || value(b[7]) > TRIGGER;
+    pause = pause || pressed(b[9]);
+  }
+
+  x = clamp1(x); y = clamp1(y);
+  const len = Math.hypot(x, y);
+  if (len > 1) { x /= len; y /= len; }
+  return { x, y, fire, pause, mute };
+}
