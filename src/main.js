@@ -10,6 +10,7 @@ import { createEnemies } from './enemies.js';
 import { createPickups } from './pickups.js';
 import { createInterlude } from './interlude.js';
 import { createChain } from './chain.js';
+import { bragHash, readBrag } from './brag.js';
 import { createPickupState, rollDrop } from './pickupstate.js';
 import { createFx } from './fx.js';
 import { createQuality } from './quality.js';
@@ -61,7 +62,8 @@ const G = {
   burnPoints: 0,            // fractional distance points not yet added
   brake: 0,                 // brake 0..1
   cap: 1,                   // brake capacitor charge 0..1
-  cheated: false,           // a cheat was used: this run's score is not saved           // seconds the shield bubble still shows after an absorbed hit
+  cheated: false,           // a cheat was used: this run's score is not saved
+  lastRun: null,            // {score, level, date} of the last finished run, for the brag link           // seconds the shield bubble still shows after an absorbed hit
   stateT: 0,
   attractZ: 0,
   tickCount: 0,
@@ -121,10 +123,18 @@ function toTitle() {
   setState('title');
 }
 
+/** Leave a run from the pause menu: a better score still counts, unless cheats were on. */
+function quitToTitle() {
+  if (G.score > G.highScore && !G.cheated) { G.highScore = G.score; saveHighScore(storage(), G.score); }
+  if (G.score > 0 && !G.cheated) G.lastRun = { score: G.score, level: world.level, date: new Date() };
+  toTitle();
+}
+
 function gameOver() {
   const isNew = G.score > G.highScore && !G.cheated;   // cheats never set a high score
   if (isNew) { G.highScore = G.score; saveHighScore(storage(), G.score); }
   player.visible = false;
+  if (!G.cheated) G.lastRun = { score: G.score, level: world.level, date: new Date() };
   setState('gameover');
   hud.showGameOver({ score: G.score, highScore: G.highScore, level: world.level, isNew });
 }
@@ -285,7 +295,37 @@ function cheat(code) {
   }
   return true;
 }
+// ---------------------------------------------------------------- brag links
+const toastEl = document.getElementById('toast');
+function toast(text) {
+  if (!toastEl) return;
+  toastEl.textContent = text; toastEl.classList.remove('show'); void toastEl.offsetWidth; toastEl.classList.add('show');
+}
+function bragLink(run) { return `${location.origin}${location.pathname}#${bragHash(run)}`; }
+async function copyBrag() {
+  const run = G.lastRun;
+  if (!run) { toast('PLAY A RUN FIRST'); return; }
+  const link = bragLink(run);
+  try { await navigator.clipboard.writeText(link); toast('BRAG LINK COPIED'); }
+  catch { toast(link); }   // clipboard refused: show it so it can be copied by hand
+}
+const bragEl = document.getElementById('brag');
+function showIncomingBrag() {
+  if (!bragEl || !location.hash.startsWith('#brag-')) return;
+  const r = readBrag(location.hash);
+  const pad = (n, l) => String(n).padStart(l, '0');
+  bragEl.querySelector('.big').textContent = r ? pad(r.score, 7) : 'INVALID';
+  bragEl.querySelector('.sub').textContent = r
+    ? `VERIFIED HIGH SCORE \u00B7 LEVEL ${pad(r.level + 1, 2)} \u00B7 ${r.date.toLocaleDateString('de-AT')}`
+    : 'THIS BRAG LINK DOES NOT CHECK OUT';
+  bragEl.classList.add('show');
+  const close = () => { bragEl.classList.remove('show'); history.replaceState(null, '', location.pathname + location.search); removeEventListener('keydown', close); };
+  addEventListener('keydown', close); bragEl.addEventListener('pointerdown', close);
+}
+showIncomingBrag();
+
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyC' && !dbg.open && (G.state === 'gameover' || G.state === 'title')) { copyBrag(); return; }
   if (e.code === 'F2') { e.preventDefault(); showDebug(!dbg.open); return; }
   if (!dbg.open) return;
   e.preventDefault(); e.stopImmediatePropagation();
@@ -297,7 +337,16 @@ window.addEventListener('keydown', (e) => {
 enemies.onHit = (x, y, z) => { fx.burst('spark', x, y, z); audio.sfx('hit'); };
 enemies.onBurst = () => { fx.shake(0.3); audio.sfx('explosion'); };
 enemies.rowAhead = (z) => world.nextRowDistance(z);
-enemies.onEscape = (group) => chain.lost(group);
+enemies.onEscape = (e) => {
+  chain.lost(e.group);
+  if (G.state !== 'play') return;
+  // whoever gets past you hits something behind you: points lost, and a flash on the horizon
+  const pen = Math.round(rules.scoreForKill(e.type, world.level) * CONFIG.escapePenalty);
+  const lost = Math.min(pen, G.score);
+  G.score -= lost;
+  hud.leak(lost);
+  audio.sfx('wallWarning');
+};
 world.onGate = (sec) => {
   if (G.state !== 'play') return;
   if (sec.biome === 'space') { pickupState.dropWeapon(); interlude.start(sec.level); }
@@ -332,6 +381,8 @@ function tick(dt, inp) {
   G.cap = braking ? Math.max(0, G.cap - dt / BR.drainSeconds) : Math.min(1, G.cap + dt / BR.rechargeSeconds);
   if (braking && G.cap <= 0) G.brakeLock = true;
   player.speed = G.cruise * (1 + (AB.factor - 1) * G.burn) * (1 - (1 - BR.factor) * G.brake);
+  // afterburner: the ship goes where it points; no steering until the burn has died down
+  player.update(dt, G.burn > 0 ? { ...inp, x: 0, y: 0 } : inp, onPlayerShot);
   if (G.burn > 0 && !G.jump) {
     G.burnPoints += Math.max(0, player.speed - G.cruise) * dt * AB.pointsPerUnit;
     const whole = Math.floor(G.burnPoints);
@@ -340,7 +391,6 @@ function tick(dt, inp) {
   if (interlude.phase !== 'off') { const ev = interlude.tick(dt, p.z); if (ev) interludeEvent(ev); }
   player.fireRate = CONFIG.fireRate * (pickupState.weapon === 'rapid' ? CONFIG.rapidFactor : 1);
   player.shotPattern = pickupState.weapon === 'spread' ? 'spread' : 'single';
-  player.update(dt, inp, onPlayerShot);
 
   world.update(dt, p.z);
   const spawns = world.pendingSpawns(p.z);
@@ -497,7 +547,8 @@ function frame(ms) {
       }
       break;
     case 'pause':
-      if (pauseEdge) setState('play');
+      if (pauseEdge && G.stateT > 0.15) { quitToTitle(); break; }
+      if (anyKey && !muteEdge && G.stateT > 0.15) setState('play');
       break;
     case 'gameover':
       if (!inp.fire) G.armed = true;
@@ -537,7 +588,7 @@ const FD = {
   get highScore() { return G.highScore; },
   setState, startRun, toTitle, warp, step, frame, collect, corridorOnScreen,
   crtActive: () => title.crtActive(),
-  interlude, chain, cheat, showDebug,
+  interlude, chain, cheat, showDebug, copyBrag, bragLink, quitToTitle,
   get cap() { return G.cap; },
   get burn() { return G.burn; },
   get jumping() { return G.jump; },

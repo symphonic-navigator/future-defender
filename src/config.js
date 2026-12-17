@@ -113,6 +113,7 @@ export const CONFIG = deepFreeze({
   },
 
   // --- chains and bonus gates ----------------------------------------------
+  escapePenalty: 0.2,       // share of an enemy's score lost when it flies past unharmed (score never below 0)
   chainLength: 3,           // cleared formations in a row that earn a power-up
   bonusGateChance: 0.25,    // share of two-gap walls whose upper gap is a bonus gate
   rewardKinds: ['spread', 'rapid', 'shield', 'bomb'],
@@ -123,7 +124,7 @@ export const CONFIG = deepFreeze({
     waveSeconds: 30,        // time to fight off the waves
     killGoals: [25, 30, 35], // kills inside waveSeconds that call the boss: 1st, 2nd, 3rd and later interludes
     waveEvery: 2.0,         // a new wave this often
-    bossSeconds: 45,        // the boss escapes after this long
+    bossSeconds: 20,        // the boss escapes after this long
     jumpFactor: 8,          // hyperjump speed multiplier once the interlude is over (twice as fast = half the time)
     jumpFov: 96,            // the view opens up while jumping
   },

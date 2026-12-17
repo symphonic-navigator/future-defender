@@ -259,8 +259,15 @@ try {
   await page.keyboard.press('Escape');
   check('Esc pauses', await until(() => __fd.state === 'pause'));
   await settle();
+  await page.keyboard.press('KeyW');
+  check('any other key resumes from pause', await until(() => __fd.state === 'play'));
+  await settle();
   await page.keyboard.press('Escape');
-  check('Esc resumes', await until(() => __fd.state === 'play'));
+  await until(() => __fd.state === 'pause');
+  await settle();
+  await page.keyboard.press('Escape');
+  check('pause pressed again goes to the main menu', await until(() => __fd.state === 'title'));
+  await fd(page, () => __fd.startRun(1, { empty: true }));
   await fd(page, (H) => { __fd.manual = true; __fd.startRun(1, { empty: true }); __fd.player.lives = 1; __fd.pickupState.absorbHit(true); __fd.player.teleport(0, 2.5 * H); __fd.spawn('drone', 6, 2, 0); __fd.step(0.5); __fd.frame(16); }, H);
   check('losing the last life ends the game', await fd(page, () => __fd.state) === 'gameover');
   await shot(page, '6-gameover');
@@ -330,6 +337,35 @@ try {
   }).catch((e) => String(e));
   check('debug menu: "Boss now" jumps into deep space with the boss, and marks the run as cheated',
     k && !k.open && k.biome === 'space' && k.boss && k.phase === 'boss' && k.cheated, JSON.stringify(k));
+
+  k = await fd(page, () => {
+    __fd.manual = true; __fd.startRun(3, { empty: true }); __fd.step(0.3);
+    __fd.score = 1000;
+    __fd.spawn('drone', 20, 3, 25);   // out of the ship's way, it simply flies past
+    __fd.step(2.5);
+    const afterOne = __fd.score;
+    __fd.score = 5; __fd.spawn('gunship', 20, 3, 25); __fd.step(0.2);
+    __fd.enemies.boss();   // no-op, keeps the API exercised
+    return { afterOne, leak: document.getElementById('leak').textContent };
+  }).catch((e) => String(e));
+  check('an enemy flying past costs 20 % of its value', k && k.afterOne === 1000 - 20 && /20/.test(k.leak), JSON.stringify(k));
+  k = await fd(page, () => {
+    __fd.startRun(3, { empty: true }); __fd.step(1.0);
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyD' }));
+    const x0 = __fd.player.position.x; __fd.step(0.6); const x1 = __fd.player.position.x;
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Tab' }));
+    __fd.step(0.8); const x2 = __fd.player.position.x;
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyD' }));
+    return { lit: x1 - x0, after: x2 - x1 };
+  }).catch((e) => String(e));
+  check('no steering while the afterburner burns; steering returns after it dies down', k && Math.abs(k.lit) < 0.5 && k.after > 5, JSON.stringify(k));
+  k = await fd(page, () => {
+    __fd.G.lastRun = { score: 76577, level: 17, date: new Date(Date.UTC(2026, 11, 17)) };
+    const link = __fd.bragLink(__fd.G.lastRun);
+    return { link };
+  }).catch((e) => String(e));
+  check('a brag link carries the run in its hash', k && /#brag-[0-9a-z-]+$/.test(k.link), JSON.stringify(k));
 
   // ---------------------------------------------------------------- deep-space interlude
   k = await fd(page, () => {

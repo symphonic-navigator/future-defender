@@ -10,7 +10,7 @@ export function createHud(root = document) {
   const el = {
     hud: $('hud'), score: $('score'), hi: $('hiscore'), lives: $('lives'), level: $('level'),
     marker: $('alt-marker'), segs: Array.from(root.querySelectorAll('#altimeter .seg')),
-    chipWeapon: $('chip-weapon'), weaponName: $('weapon-name'), weaponBar: $('weapon-bar'), chipShield: $('chip-shield'), shieldBar: root.querySelector('#chip-shield .bar i'), shieldName: root.querySelector('#chip-shield .name'),
+    chipWeapon: $('chip-weapon'), weaponName: $('weapon-name'), weaponBar: $('weapon-bar'), chipShield: $('chip-shield'), leak: $('leak'), horizon: $('horizon'), shieldBar: root.querySelector('#chip-shield .bar i'), shieldName: root.querySelector('#chip-shield .name'),
     banner: $('banner'), pause: $('pause'), gameover: $('gameover'), titleUi: $('title-ui'), titleHi: $('title-hi'),
     goScore: $('go-score'), goHi: $('go-hi'), goLevel: $('go-level'), goNew: $('go-new'), goContinue: $('go-continue'),
     scanlines: $('scanlines'), tint: $('tint'), interlude: $('interlude'), chain: $('chain'), burner: $('burner'), brakeChip: $('chip-brake'), brakeBar: $('brake-bar'), cheat: $('cheat'), pickupBox: $('pickup'),
@@ -64,6 +64,12 @@ export function createHud(root = document) {
       }
       const lvl = Math.round(s.shieldLevel * 200) / 200;
       if (lvl !== last.shieldLevel) { el.shieldBar.style.transform = `scaleX(${lvl.toFixed(3)})`; last.shieldLevel = lvl; }
+    },
+
+    /** An enemy got past: a red flash on the horizon and the points lost under the score. */
+    leak(points) {
+      for (const e of [el.horizon, el.leak]) { if (!e) continue; e.classList.remove('show'); void e.offsetWidth; e.classList.add('show'); }
+      if (el.leak) el.leak.textContent = points > 0 ? `\u2212${points}` : 'MISSED';
     },
 
     /** Level-up style pop on the pickup chips and a golden edge glow. */

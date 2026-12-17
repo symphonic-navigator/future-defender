@@ -19,7 +19,11 @@ New content is built in this style; it is not to be made more elaborate.
 | Move | WASD or arrow keys | Left stick or D-pad |
 | Fire | Space (hold) | A / right trigger (hold) |
 | Afterburner | Tab (hold) | B or X (hold) |
+| Brake | Left Shift (hold) | L2 (hold) |
 | Pause | Esc or P | Start |
+| Resume / main menu | any key / pause again | any button / Start again |
+| Copy brag link | C (title or game over) | — |
+| Debug menu | F2 | — |
 | Mute | M | — |
 
 Keyboard and gamepad work at the same time. There are no touch controls.
@@ -38,11 +42,17 @@ Keyboard and gamepad work at the same time. There are no touch controls.
 - Extra ships at 20,000 points, then at gaps growing by 1.6x, plus a rare 1-UP from a prize target hidden
   behind a wall. Five ships at most.
 - After every round of Metro, Wasteland and Ocean comes a **deep-space interlude**: no walls, just waves. Destroy
-  20 enemies within 30 seconds to call the **boss**; the HUD counts kills and time. Too few kills and no boss: the
-  banner tells you how close you were. Beat the boss within 45 seconds and you keep **Spread** or **Rapid** until you
+  25 enemies within 30 seconds (30 in the second interlude, 35 from the third on) to call the **boss**; the HUD counts kills and time. Too few kills and no boss: the
+  banner tells you how close you were. Beat the boss within 20 seconds and you keep **Spread** or **Rapid** until you
   lose a ship or reach the next interlude. Either way, a hyperjump takes you back to the sectors.
-- **Afterburner** (hold): 2.2x forward speed within 0.1 s, but strafing stays as fast as before, so the walls come
-  at you much faster. Letting go takes about 0.3 s to slow down. Every unit flown on top of normal speed scores a point.
+- **Brag links**: press C on the title or game-over screen to copy a link with your last run. Opening it shows the
+  score with a checksum. That is a seal for fun among friends, not anti-cheat: the key is in the source.
+- **F2** opens a debug menu to jump to any sector, deep space or the boss. Cheats switch off the high score for the run.
+- **Afterburner** (hold): 2.2x forward speed within 0.1 s, and **no steering** at all until it has died down. Letting go takes about 0.3 s to slow down. Every unit flown on top of normal speed scores a point.
+- **Brake capacitor** (hold): 0.4x forward speed, for pulling up in front of a wall. Empty after 1.2 s, 14 s to refill,
+  and once empty it needs the button released first.
+- **Escapes cost points**: every flying enemy that gets past you takes 20 % of its value off your score (never below
+  zero), with a red flash on the horizon.
 - **Chains**: wipe out a whole formation and the chain grows; let one member slip past or lose a ship and it breaks.
   Every third formation in a row earns a power-up. The chain is shown under the score.
 - **Bonus gates**: now and then the upper gap of a two-gap wall blinks white. Fly through it for a random power-up.

@@ -74,6 +74,20 @@
   #tint.gold { background: radial-gradient(ellipse at center, transparent 45%, rgba(255, 200, 60, .55) 100%) !important; }
   #cheat { position: absolute; bottom: 1.2vh; left: 2.4vw; font-size: 11px; color: #ff1a6e; opacity: 0; letter-spacing: .1em; }
   #cheat.on { opacity: .8; }
+  #leak { position: absolute; top: clamp(64px, 10vh, 110px); left: 2.4vw; font-size: clamp(13px, 1.5vw, 20px); font-style: italic; color: #ff1a6e;
+    text-shadow: 0 0 8px currentColor; opacity: 0; }
+  #leak.show { animation: leak 1.1s ease-out; }
+  @keyframes leak { 0% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(14px); } }
+  #horizon { position: absolute; left: 0; right: 0; top: 30vh; height: 14vh; opacity: 0; pointer-events: none;
+    background: radial-gradient(ellipse 60% 50% at 50% 50%, rgba(255, 60, 90, .75), rgba(255, 26, 110, 0) 70%); mix-blend-mode: screen; }
+  #horizon.show { animation: horizon .7s ease-out; }
+  @keyframes horizon { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; } }
+  #toast { position: fixed; bottom: 8vh; left: 0; right: 0; text-align: center; color: #ffd23c; font: italic clamp(13px, 1.5vw, 20px) sans-serif;
+    text-shadow: 0 0 8px currentColor; opacity: 0; z-index: 60; pointer-events: none; overflow-wrap: anywhere; padding: 0 4vw; }
+  #toast.show { animation: toast 2.6s ease-out; }
+  @keyframes toast { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+  #brag { z-index: 55; background: rgba(4, 2, 16, .88); }
+  #brag.show { display: flex; opacity: 1; }
   #debug { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(4, 2, 16, .82); z-index: 50; }
   #debug.show { display: flex; }
   #debug pre { font: 15px/1.7 monospace; color: #cfe6ff; border: 1px solid #a97bff; padding: 18px 26px; box-shadow: 0 0 24px #a97bff55; background: #0a0624; }
@@ -143,8 +157,12 @@
   <div id="chain"></div>
   <div id="burner">AFTERBURNER</div>
   <div id="cheat">CHEATS ON · NO HIGH SCORE</div>
+  <div id="leak"></div>
+  <div id="horizon"></div>
 </div>
 
+<div id="toast"></div>
+<div id="brag" class="layer overlay"><div class="pix">FUTURE DEFENDER</div><div class="big"></div><div class="pix sub" style="margin-top:2vh"></div><div class="pix fine" style="margin-top:4vh">ANY KEY TO PLAY</div></div>
 <div id="debug" class="layer"><pre id="debug-text"></pre></div>
 
 <div id="title-ui" class="layer overlay">
@@ -156,12 +174,14 @@
     <tr><td>MUTE</td><td>M</td></tr>
   </table>
   <div class="pix hi">HIGH SCORE <span id="title-hi">0000000</span></div>
+  <div class="pix fine">C: COPY BRAG LINK OF YOUR LAST RUN &middot; F2: DEBUG</div>
   <div class="pix fine">&copy; 1986 TIDESSON COMMUNICATIONS &middot; KEYBOARD OR GAMEPAD REQUIRED</div>
 </div>
 
 <div id="pause" class="layer overlay">
   <div class="big">PAUSED</div>
-  <div class="pix" style="margin-top:3vh">PRESS ESC OR START TO RESUME</div>
+  <div class="pix" style="margin-top:3vh">ANY KEY OR BUTTON TO RESUME</div>
+  <div class="pix fine" style="margin-top:1.5vh">ESC / START AGAIN: MAIN MENU</div>
 </div>
 
 <div id="gameover" class="layer overlay">
@@ -173,6 +193,7 @@
     <div>LEVEL <span id="go-level">1</span></div>
   </div>
   <div class="pix blink" id="go-continue" style="visibility:hidden">PRESS FIRE</div>
+  <div class="pix fine" style="margin-top:2vh">C: COPY BRAG LINK</div>
 </div>
 
 <div id="loadfail">FUTURE DEFENDER COULD NOT LOAD ITS 3D ENGINE.<br>CHECK YOUR CONNECTION AND RELOAD.</div>

@@ -192,7 +192,7 @@ export function createEnemies(scene) {
     set onHit(fn) { onHit = fn; },
     /** fn(z) -> distance to the next wall or energy grid ahead of z; flak holds fire near rows. */
     set rowAhead(fn) { rowAhead = fn; },
-    /** fn(group) when a formation member flies past the ship unharmed. */
+    /** fn(enemy) when a flying enemy gets past the ship unharmed. */
     set onEscape(fn) { onEscape = fn; },
 
     /** @param sp {{type:string, band:number, x:number, z:number, pattern:string, phase:number}} with absolute z */
@@ -274,7 +274,7 @@ export function createEnemies(scene) {
             break;
           default: break;
         }
-        if (dz < -25) { e.active = false; if (e.group && onEscape) onEscape(e.group); }
+        if (dz < -25) { e.active = false; if (!GROUND[e.type] && e.type !== 'boss' && onEscape) onEscape(e); }
       }
 
       for (let i = 0; i < shots.length; i++) {
