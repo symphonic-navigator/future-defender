@@ -175,6 +175,7 @@ function damage(crash) {
 
 enemies.onHit = (x, y, z) => { fx.burst('spark', x, y, z); audio.sfx('hit'); };
 enemies.onBurst = () => { fx.shake(0.3); audio.sfx('explosion'); };
+enemies.rowAhead = (z) => world.nextRowDistance(z);
 world.onGate = (sec) => {
   if (G.state !== 'play') return;
   const p = player.position;

@@ -482,6 +482,12 @@ export function createWorld(scene) {
       return out.sort((a, b) => a.z - b.z);
     },
     /** Distance to the next wall row ahead, or Infinity. */
+    /** Distance to the next row of any kind (wall, grid, barrier) ahead of pz. */
+    nextRowDistance(pz) {
+      let best = Infinity;
+      for (const s of slots) if (s.used) for (const r of s.section.rows) { const d = s.z0 + r.z - pz; if (d > -CONFIG.rowHalfDepth && d < best) best = d; }
+      return best;
+    },
     nextWallDistance(pz) {
       let best = Infinity;
       for (const s of slots) if (s.used) for (const r of s.section.rows) { const d = s.z0 + r.z - pz; if (r.type === 'wall' && d > 0 && d < best) best = d; }

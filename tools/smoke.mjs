@@ -286,6 +286,16 @@ try {
   k = await fd(nopad.page, () => { if (!window.__fd) return null; __fd.manual = true; __fd.startRun(1, { empty: true }); __fd.step(0.2); return __fd.input.poll(); }).catch((e) => String(e));
   check('a blocked Gamepad API falls back to keyboard silently', k && k.x === 0 && nopad.errors.length === 0, JSON.stringify(k));
 
+  // ---------------------------------------------------------------- a keyboard receiver listed ahead of the pad
+  const twoPads = await open(() => {
+    const btn = (on) => ({ pressed: on, value: on ? 1 : 0 });
+    const keychron = { index: 0, id: 'Keychron Link (Vendor: 3434)', connected: true, mapping: '', timestamp: 1, axes: [], buttons: Array.from({ length: 8 }, () => btn(false)) };
+    const xbox = { index: 1, id: 'Xbox Wireless Controller (STANDARD GAMEPAD)', connected: true, mapping: 'standard', timestamp: 1, axes: [1, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => btn(i === 0)) };
+    Object.defineProperty(Navigator.prototype, 'getGamepads', { value() { return [keychron, xbox]; } });
+  });
+  k = await fd(twoPads.page, () => { if (!window.__fd) return null; __fd.manual = true; __fd.startRun(1, { empty: true }); __fd.step(0.1); return __fd.input.poll(); }).catch((e) => String(e));
+  check('the real controller wins over a keyboard receiver listed as gamepad 0', k && k.x > 0.9 && k.fire && twoPads.errors.length === 0, JSON.stringify(k));
+
   // ---------------------------------------------------------------- controller pulled mid-flight
   const stuck = await open(() => {
     // a pad whose stick stays hard right and trigger stays held, like a browser keeping a stale entry after unplugging

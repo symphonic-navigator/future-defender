@@ -114,7 +114,7 @@ export function createEnemies(scene) {
 
   const kills = [];
   let level = 0;
-  let onShot = null, onBurst = null, onHit = null;
+  let onShot = null, onBurst = null, onHit = null, rowAhead = null;
 
   function hitBox(e) {
     const c = CONFIG.enemy[e.type];
@@ -149,6 +149,9 @@ export function createEnemies(scene) {
   function burstAt(player) {
     const p = player.position;
     const c = CONFIG.enemy.flak;
+    // never set a burst on or just behind a wall or energy grid: in a narrow gap there is nowhere to go
+    const lead = player.speed * c.fuse;
+    if (rowAhead && rowAhead(p.z) < lead + c.radius + CONFIG.shipHalfExtents.hd + CONFIG.rowHalfDepth) return false;
     for (let i = 0; i < bursts.length; i++) {
       const b = bursts[i];
       if (b.active) continue;
@@ -156,8 +159,9 @@ export function createEnemies(scene) {
       b.x = p.x + player.velocityX * c.fuse * 0.6;
       b.y = Math.min(p.y, 2 * H - 1.5);
       b.z = p.z + player.speed * c.fuse;
-      return;
+      return true;
     }
+    return false;
   }
 
   function kill(e) {
@@ -171,6 +175,8 @@ export function createEnemies(scene) {
     set onShot(fn) { onShot = fn; },
     set onBurst(fn) { onBurst = fn; },
     set onHit(fn) { onHit = fn; },
+    /** fn(z) -> distance to the next wall or energy grid ahead of z; flak holds fire near rows. */
+    set rowAhead(fn) { rowAhead = fn; },
 
     /** @param sp {{type:string, band:number, x:number, z:number, pattern:string, phase:number}} with absolute z */
     spawn(sp) {
@@ -235,7 +241,7 @@ export function createEnemies(scene) {
             if (dz > c.minRange && dz < c.maxRange) { e.fireT -= dt; if (e.fireT <= 0) { e.fireT = c.fireEvery * rate; fireAt(e, 3.8, player); } }
             break;
           case 'flak':
-            if (dz > c.minRange && dz < c.maxRange) { e.fireT -= dt; if (e.fireT <= 0) { e.fireT = c.fireEvery * rate; burstAt(player); } }
+            if (dz > c.minRange && dz < c.maxRange) { e.fireT -= dt; if (e.fireT <= 0) e.fireT = burstAt(player) ? c.fireEvery * rate : 0.15; }
             break;
           default: break;
         }

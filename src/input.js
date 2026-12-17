@@ -39,16 +39,26 @@ export function createInput(target = window) {
   target.addEventListener('gamepaddisconnected', onPadGone);
   target.addEventListener('gamepadconnected', onPadBack);
 
+  /**
+   * Pick the controller. Some keyboard and mouse receivers (a Keychron Link, for example) also list
+   * themselves as gamepads, often ahead of the real pad. Prefer the standard mapping, then anything
+   * with two sticks' worth of axes, and only then whatever has buttons.
+   */
   function readPad() {
     try {
       const nav = target.navigator;
       if (!nav || typeof nav.getGamepads !== 'function') return null;
       const pads = nav.getGamepads();
       if (!pads) return null;
+      let best = null, bestScore = 0;
       for (let i = 0; i < pads.length; i++) {
         const p = pads[i];
-        if (p && p.connected !== false && !lostPads.has(p.index) && p.buttons && p.buttons.length) return p;
+        if (!p || p.connected === false || lostPads.has(p.index) || !p.buttons || !p.buttons.length) continue;
+        const axes = p.axes ? p.axes.length : 0;
+        const score = (p.mapping === 'standard' ? 4 : 0) + (axes >= 4 ? 2 : axes >= 2 ? 1 : 0) + (p.buttons.length >= 12 ? 1 : 0);
+        if (score > bestScore) { best = p; bestScore = score; }
       }
+      return best;
     } catch { /* blocked by the frame's permissions policy: keyboard only */ }
     return null;
   }
