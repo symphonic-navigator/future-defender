@@ -112,6 +112,19 @@ export const CONFIG = deepFreeze({
     minCharge: 0.15,        // below this it will not fire up again from cold
   },
 
+  // --- weather: fog in the city, sandstorms in the wasteland, typhoons at sea ---
+  weather: {
+    chance: 0.3,            // per sector section from fromLevel on
+    fromLevel: 2,
+    warnSeconds: 2.5,       // banner first, then it rolls in
+    rampSeconds: 2.5,
+    holdSeconds: 11,
+    near: 18, far: 135,     // fog distances at full strength (walls, grids and enemy fire still shine through)
+    urban: { name: 'FOG BANK', color: 0x4a4466 },
+    desert: { name: 'SANDSTORM', color: 0xb07a3c },
+    sea: { name: 'TYPHOON', color: 0x1e2c3c },
+  },
+
   // --- chains and bonus gates ----------------------------------------------
   escapePenalty: 0.2,       // share of an enemy's score lost when it flies past unharmed (score never below 0)
   chainLength: 3,           // cleared formations in a row that earn a power-up

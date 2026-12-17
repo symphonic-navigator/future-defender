@@ -367,6 +367,17 @@ try {
   }).catch((e) => String(e));
   check('a brag link carries the run in its hash', k && /#brag-[0-9a-z-]+$/.test(k.link), JSON.stringify(k));
 
+  k = await fd(page, () => {
+    __fd.startRun(3, { empty: true }); __fd.warp(3); __fd.step(0.2);
+    __fd.showDebug(true); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
+    const banner = document.getElementById('banner').textContent;
+    __fd.step(6); const full = __fd.world.weatherAmount;
+    __fd.step(20); const after = __fd.world.weatherAmount;
+    __fd.frame(16);
+    return { banner, full, after };
+  }).catch((e) => String(e));
+  check('weather: announced, rolls in to full strength, then clears again', k && /SANDSTORM INCOMING/.test(k.banner) && k.full > 0.99 && k.after === 0, JSON.stringify(k));
+
   // ---------------------------------------------------------------- deep-space interlude
   k = await fd(page, () => {
     __fd.manual = true; __fd.startRun(7, { invincible: true }); __fd.step(0.5);

@@ -66,6 +66,7 @@ export function createAudio() {
       tone('sawtooth', 220, 1760, 0.5, 0.06, 0.05);
       noise(0.6, 0.08, 4000, 12000, 0.25, sfxBus, 'highpass');
     },
+    thunder() { noise(1.6, 0.5, 1800, 60, 0.15); tone('sine', 70, 30, 1.2, 0.35, 0.1); },
     jump() { tone('sawtooth', 80, 1600, 1.1, 0.16); noise(1.2, 0.22, 300, 9000, 0, sfxBus, 'bandpass'); },
     brake() { tone('sawtooth', 900, 120, 0.35, 0.1); noise(0.3, 0.12, 2000, 300, 0, sfxBus, 'lowpass'); },
     life() { [72, 76, 79, 76, 79, 84, 88].forEach((n, i) => tone('square', NOTE(n), NOTE(n), 0.11, 0.13, i * 0.08)); },

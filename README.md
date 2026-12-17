@@ -53,6 +53,9 @@ Keyboard and gamepad work at the same time. There are no touch controls.
   and once empty it needs the button released first.
 - **Escapes cost points**: every flying enemy that gets past you takes 20 % of its value off your score (never below
   zero), with a red flash on the horizon.
+- **Weather** (from level 3 on, now and then, announced two seconds ahead): fog banks in the city, sandstorms in the
+  wasteland, typhoons with lightning at sea. Enemies and ground targets fade into it; walls, energy grids, gap frames
+  and enemy fire always shine through, so weather never makes a wall unfair.
 - **Chains**: wipe out a whole formation and the chain grows; let one member slip past or lose a ship and it breaks.
   Every third formation in a row earns a power-up. The chain is shown under the score.
 - **Bonus gates**: now and then the upper gap of a two-gap wall blinks white. Fly through it for a random power-up.

@@ -213,6 +213,15 @@ export function createFx(scene, renderer, camera) {
         emit(x + Math.cos(a) * r, Math.max(0.5, y + Math.sin(a) * r * 0.6), z + 120 + rnd() * 260, 0, 0, 0, 0.5, 9, rnd() < 0.6 ? WHITE : (rnd() < 0.5 ? CYAN : VIOLET), false);
       }
     },
+    /** Weather particles around the ship: 'urban' drifting mist, 'desert' sand blowing across, 'sea' driving rain. */
+    weather(kind, x, y, z, n) {
+      for (let i = 0; i < n; i++) {
+        const px = x + sym() * 70, py = rnd() * 30, pz = z + 45 + rnd() * 170;
+        if (kind === 'desert') emit(px, py, pz, 55 + rnd() * 30, sym() * 3, -10, 1.0, 0.9, rnd() < 0.6 ? GOLD : ORANGE, false);
+        else if (kind === 'sea') emit(px, py + 18, pz, 18, -80 - rnd() * 30, 0, 0.5, 0.7, rnd() < 0.7 ? CYAN : WHITE, false);
+        else emit(px, py, pz, sym() * 3, sym() * 1.5, 0, 2.4, 9, SMOKE, false);
+      }
+    },
     /** Dust and light streaks rushing past; `n` per call. */
     ambient(x, y, z, n, colorIndex) {
       for (let i = 0; i < n; i++) emit(x + sym() * 70, rnd() * 34, z + 240 + rnd() * 120, 0, 0, 0, 2.6, 3.2, colorIndex, false);

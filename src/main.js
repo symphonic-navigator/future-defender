@@ -63,6 +63,7 @@ const G = {
   brake: 0,                 // brake 0..1
   cap: 1,                   // brake capacitor charge 0..1
   cheated: false,           // a cheat was used: this run's score is not saved
+  wx: { phase: 'off', t: 0, kind: 'urban', level: -1 },   // weather
   lastRun: null,            // {score, level, date} of the last finished run, for the brag link           // seconds the shield bubble still shows after an absorbed hit
   stateT: 0,
   attractZ: 0,
@@ -98,7 +99,7 @@ function startRun(seed = ((Date.now() % 2147483647) ^ Math.floor(Math.random() *
   G.rng = makeRng((seed ^ 0x9e3779b9) >>> 0);
   G.sinceDrop = CONFIG.dropMinGap * 0.5;
   debug.invincible = !!opts.invincible; debug.kills.length = 0; debug.rowHits = 0; debug.structHits = 0;
-  player.reset(); enemies.reset(); pickups.reset(); pickupState.reset(); fx.reset(); G.shieldFlash = 0; G.jump = false; interlude.stop(); chain.reset(); G.burn = 0; G.burnPoints = 0; G.cruise = rules.speedForLevel(0); G.brake = 0; G.cap = 1; G.brakeLock = false; G.cheated = !!opts.invincible;
+  player.reset(); enemies.reset(); pickups.reset(); pickupState.reset(); fx.reset(); G.shieldFlash = 0; G.jump = false; interlude.stop(); chain.reset(); G.burn = 0; G.burnPoints = 0; G.cruise = rules.speedForLevel(0); G.brake = 0; G.cap = 1; G.brakeLock = false; G.cheated = !!opts.invincible; stopWeather();
   world.reset(seed, 0, opts);
   cam.x = 0; cam.y = player.position.y * CONFIG.cameraHeightFollow + CONFIG.cameraUp;
   audio.music.setLevel(0); audio.music.start();
@@ -112,6 +113,7 @@ function warp(index) {
   enemies.reset(); pickups.reset(); interlude.stop(); G.jump = false;
   player.position.z = 0;
   player.speed = G.cruise = rules.speedForLevel(index); G.burn = 0;
+  stopWeather();
 }
 
 function toTitle() {
@@ -207,6 +209,34 @@ function damage(crash) {
   if (player.lives <= 0) gameOver();
 }
 
+// ---------------------------------------------------------------- weather
+function stopWeather() { G.wx.phase = 'off'; G.wx.t = 0; G.wx.level = world.level; world.setWeather(0, 0); }
+function startWeather(kind) {
+  const W = CONFIG.weather[kind];
+  if (!W) return;
+  G.wx.phase = 'warn'; G.wx.t = 0; G.wx.kind = kind;
+  hud.banner(`${W.name} INCOMING`); audio.sfx('wallWarning');
+}
+function tickWeather(dt) {
+  const C = CONFIG.weather, wx = G.wx, p = player.position;
+  if (world.level !== wx.level) {
+    wx.level = world.level;
+    if (wx.phase === 'off' && world.biome !== 'space' && world.level >= C.fromLevel && G.rng() < C.chance) startWeather(world.biome);
+  }
+  if (wx.phase === 'off') return;
+  // a sector change or deep space blows the weather away quickly
+  if ((world.biome !== wx.kind) && wx.phase !== 'out') { wx.phase = 'out'; wx.t = C.rampSeconds * 0.6; }
+  wx.t += dt;
+  let a = 0;
+  if (wx.phase === 'warn') { if (wx.t >= C.warnSeconds) { wx.phase = 'in'; wx.t = 0; } }
+  else if (wx.phase === 'in') { a = Math.min(1, wx.t / C.rampSeconds); if (a >= 1) { wx.phase = 'hold'; wx.t = 0; } }
+  else if (wx.phase === 'hold') { a = 1; if (wx.t >= C.holdSeconds) { wx.phase = 'out'; wx.t = 0; } }
+  else if (wx.phase === 'out') { a = Math.max(0, 1 - wx.t / C.rampSeconds); if (a <= 0) { stopWeather(); return; } }
+  world.setWeather(a, C[wx.kind].color);
+  if (a > 0 && G.tickCount % 2 === 0) fx.weather(wx.kind, p.x, p.y, p.z, Math.round((wx.kind === 'urban' ? 2 : 5) * a));
+  if (wx.kind === 'sea' && a > 0.6 && G.rng() < 0.0035) { fx.flash(0.55); audio.sfx('thunder'); }   // lightning in the typhoon
+}
+
 // ---------------------------------------------------------------- deep-space interlude
 function hyperjump() {
   G.jump = true;
@@ -257,6 +287,7 @@ function drawDebug() {
     `<b>6</b>  Invincible: ${debug.invincible ? 'ON' : 'off'}`,
     '<b>7</b>  Full shield + brake          <b>0</b>  Extra ship',
     '<b>8</b>  Keep spread    <b>9</b>  Keep rapid     <b>B</b>  Bomb',
+    '<b>W</b>  Weather now (fog, sandstorm or typhoon, by sector)',
     '',
     'Cheats switch off the high score for this run.',
   ].join('\n');
@@ -289,6 +320,7 @@ function cheat(code) {
     case 'Digit9': pickupState.keepWeapon('rapid'); break;
     case 'Digit0': grantLife(); break;
     case 'KeyB': collect('bomb'); break;
+    case 'KeyW': if (world.biome !== 'space') startWeather(world.biome); break;
     case 'Equal': case 'NumpadAdd': case 'BracketRight': dbg.round = Math.min(20, dbg.round + 1); G.cheated = G.cheated; break;
     case 'Minus': case 'NumpadSubtract': case 'Slash': dbg.round = Math.max(0, dbg.round - 1); break;
     default: return false;
@@ -389,6 +421,7 @@ function tick(dt, inp) {
     if (whole > 0) { G.burnPoints -= whole; addScore(whole); }
   }
   if (interlude.phase !== 'off') { const ev = interlude.tick(dt, p.z); if (ev) interludeEvent(ev); }
+  tickWeather(dt);
   player.fireRate = CONFIG.fireRate * (pickupState.weapon === 'rapid' ? CONFIG.rapidFactor : 1);
   player.shotPattern = pickupState.weapon === 'spread' ? 'spread' : 'single';
 

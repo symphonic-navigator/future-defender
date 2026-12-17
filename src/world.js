@@ -77,12 +77,19 @@ float fdHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453
 }`);
   };
   m.customProgramCacheKey = () => 'fd-structure';
+  const inner = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    inner(sh, r);
+    // walls (3), energy grids (4) and barriers (5) ignore fog: weather must never hide a wall
+    sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', 'if (vStyle.x < 2.5 || vStyle.x > 5.5) {\n#include <fog_fragment>\n}');
+  };
   return m;
 }
 
 const GROUND_FRAG = `
 uniform float uOrigin, uTime, uBlend, uA, uB;
 uniform vec3 uFog, uLineA, uLineB, uSun, uCam;
+uniform float uFogNear, uFogFar;
 varying vec3 vW;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gridLine(vec2 p, float cell, float width) {
@@ -124,12 +131,13 @@ void main() {
   vec2 p = vec2(vW.x, uOrigin - vW.z);
   vec3 col = mix(biome(uA, p, uLineA), biome(uB, p, uLineB), uBlend);
   float d = length(vW - uCam);
-  col = mix(col, uFog, smoothstep(150.0, 440.0, d));
+  col = mix(col, uFog, smoothstep(uFogNear, uFogFar, d));
   gl_FragColor = vec4(col, 1.0);
 }`;
 
 const SKY_FRAG = `
-uniform float uHorizon, uAspect, uSunX, uTime;
+uniform float uHorizon, uAspect, uSunX, uTime, uMurk;
+uniform vec3 uFogCol;
 uniform vec3 uTop, uMid, uHor, uSun;
 varying vec2 vNdc;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -151,6 +159,7 @@ void main() {
   col += uSun * exp(-r * 3.4) * 0.22 * (1.0 - disc);
   col += uHor * exp(-max(y, 0.0) * 9.0) * 0.4;
   if (y < 0.0) col = uHor * 0.5;
+  col = mix(col, uFogCol, uMurk);
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -171,6 +180,7 @@ export function createWorld(scene) {
   const skyU = {
     uHorizon: { value: 0.3 }, uAspect: { value: 1.6 }, uSunX: { value: 0 }, uTime: timeUniform,
     uTop: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSun: { value: new THREE.Color() },
+    uMurk: { value: 0 }, uFogCol: { value: new THREE.Color() },
   };
   const sky = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     uniforms: skyU, depthTest: false, depthWrite: false, fog: false,
@@ -184,6 +194,7 @@ export function createWorld(scene) {
     uOrigin: { value: 0 }, uTime: timeUniform, uBlend: { value: 0 }, uA: { value: 0 }, uB: { value: 0 },
     uFog: { value: new THREE.Color() }, uLineA: { value: new THREE.Color() }, uLineB: { value: new THREE.Color() },
     uSun: { value: new THREE.Color() }, uCam: { value: new THREE.Vector3() },
+    uFogNear: { value: 150 }, uFogFar: { value: 440 },
   };
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1100).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
     uniforms: groundU, fog: false,
@@ -195,13 +206,19 @@ export function createWorld(scene) {
   scene.add(ground);
 
   const env = { from: 'urban', to: 'urban', blend: 1 };
+  const weather = { amount: 0, color: 0x000000 };
   const mixed = { skyTop: new THREE.Color(), skyMid: new THREE.Color(), horizon: new THREE.Color(), sun: new THREE.Color(), fog: new THREE.Color() };
   const cA = new THREE.Color(), cB = new THREE.Color();
   function applyEnv() {
     const a = pal(env.from), b = pal(env.to), t = env.blend;
     for (const k of Object.keys(mixed)) mixed[k].copy(cA.set(a[k])).lerp(cB.set(b[k]), t);
     skyU.uTop.value.copy(mixed.skyTop); skyU.uMid.value.copy(mixed.skyMid); skyU.uHor.value.copy(mixed.horizon); skyU.uSun.value.copy(mixed.sun);
+    const w = weather.amount;
+    if (w > 0) mixed.fog.lerp(cB.set(weather.color), w);
     scene.fog.color.copy(mixed.fog);
+    scene.fog.near = 170 + (CONFIG.weather.near - 170) * w; scene.fog.far = 440 + (CONFIG.weather.far - 440) * w;
+    groundU.uFogNear.value = 150 + (CONFIG.weather.near - 150) * w; groundU.uFogFar.value = scene.fog.far;
+    skyU.uMurk.value = 0.92 * w; skyU.uFogCol.value.copy(mixed.fog);
     groundU.uFog.value.copy(mixed.fog); groundU.uSun.value.copy(mixed.sun);
     groundU.uA.value = BIOME_ID[env.from]; groundU.uB.value = BIOME_ID[env.to]; groundU.uBlend.value = t;
     groundU.uLineA.value.set(a.groundLine); groundU.uLineB.value.set(b.groundLine);
@@ -460,6 +477,12 @@ export function createWorld(scene) {
       }
       return 0;
     },
+    /** Weather: 0 = clear, 1 = full fog / sandstorm / typhoon in `color`. Walls stay visible. */
+    setWeather(amount, color) {
+      if (Math.abs(amount - weather.amount) < 1e-4 && color === weather.color) return;
+      weather.amount = amount; weather.color = color; applyEnv();
+    },
+    get weatherAmount() { return weather.amount; },
     /** Tests only: put a row (absolute z) into the section the ship is in. */
     debugInsertRow(row) {
       const s = slots.find((x) => x.used && row.z >= x.z0 && row.z < x.z0 + x.section.length);
