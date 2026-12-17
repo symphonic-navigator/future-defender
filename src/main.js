@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import * as rules from './rules.js';
-import { makeRng } from './trackgen.js';
+import { makeRng, ROUND } from './trackgen.js';
 import { createInput } from './input.js';
 import { createPlayer } from './player.js';
 import { createWorld } from './world.js';
@@ -58,7 +58,10 @@ const G = {
   jump: false,              // hyperjump out of deep space once the interlude is decided
   cruise: CONFIG.baseSpeed, // forward speed without the afterburner
   burn: 0,                  // afterburner 0..1
-  burnPoints: 0,            // fractional distance points not yet added           // seconds the shield bubble still shows after an absorbed hit
+  burnPoints: 0,            // fractional distance points not yet added
+  brake: 0,                 // brake 0..1
+  cap: 1,                   // brake capacitor charge 0..1
+  cheated: false,           // a cheat was used: this run's score is not saved           // seconds the shield bubble still shows after an absorbed hit
   stateT: 0,
   attractZ: 0,
   tickCount: 0,
@@ -66,7 +69,7 @@ const G = {
   armed: false,             // fire must be seen released once before it can start or continue
 };
 const debug = { kills: [], rowHits: 0, structHits: 0, invincible: false, get shotsFired() { return player.shotsFired; } };
-const cam = { x: 0, y: 20, follow: CONFIG.cameraFollowX };
+const cam = { x: 0, y: 20, follow: CONFIG.cameraFollowX, baseFov: CONFIG.cameraFov };
 const prev = { fire: false, pause: false, mute: false };
 let lastAny = 0, acc = 0;
 
@@ -93,7 +96,7 @@ function startRun(seed = ((Date.now() % 2147483647) ^ Math.floor(Math.random() *
   G.rng = makeRng((seed ^ 0x9e3779b9) >>> 0);
   G.sinceDrop = CONFIG.dropMinGap * 0.5;
   debug.invincible = !!opts.invincible; debug.kills.length = 0; debug.rowHits = 0; debug.structHits = 0;
-  player.reset(); enemies.reset(); pickups.reset(); pickupState.reset(); fx.reset(); G.shieldFlash = 0; G.jump = false; interlude.stop(); chain.reset(); G.burn = 0; G.burnPoints = 0; G.cruise = rules.speedForLevel(0);
+  player.reset(); enemies.reset(); pickups.reset(); pickupState.reset(); fx.reset(); G.shieldFlash = 0; G.jump = false; interlude.stop(); chain.reset(); G.burn = 0; G.burnPoints = 0; G.cruise = rules.speedForLevel(0); G.brake = 0; G.cap = 1; G.brakeLock = false; G.cheated = !!opts.invincible;
   world.reset(seed, 0, opts);
   cam.x = 0; cam.y = player.position.y * CONFIG.cameraHeightFollow + CONFIG.cameraUp;
   audio.music.setLevel(0); audio.music.start();
@@ -119,7 +122,7 @@ function toTitle() {
 }
 
 function gameOver() {
-  const isNew = G.score > G.highScore;
+  const isNew = G.score > G.highScore && !G.cheated;   // cheats never set a high score
   if (isNew) { G.highScore = G.score; saveHighScore(storage(), G.score); }
   player.visible = false;
   setState('gameover');
@@ -166,8 +169,9 @@ function grantReward(source) {
 function collect(kind, banner) {
   const p = player.position;
   const effects = pickupState.collect(kind);
-  fx.burst('pickup', p.x, p.y, p.z + 4);
-  audio.sfx(kind === 'shield' ? 'shield' : 'pickup');
+  fx.burst(kind === 'bomb' ? 'pickup' : 'powerUp', p.x, p.y, p.z + 4);
+  audio.sfx(kind === 'bomb' ? 'pickup' : 'powerUp');
+  if (kind !== 'bomb' && kind !== 'life') { hud.powerUp(kind); G.powerFlash = 0.6; }
   if (kind !== 'life') hud.banner(banner ?? PICKUP_BANNERS[kind] ?? kind.toUpperCase());
   for (const e of effects) {
     if (e === 'bomb') { fx.burst('bomb', p.x, p.y, p.z); audio.sfx('bomb'); handleKills(enemies.clearVisible(player), false); }
@@ -197,7 +201,7 @@ function damage(crash) {
 function hyperjump() {
   G.jump = true;
   enemies.clearVisible(player);   // no score: the jump simply leaves them behind
-  fx.burst('gate', player.position.x, player.position.y, player.position.z + 20); audio.sfx('shield');
+  fx.burst('gate', player.position.x, player.position.y, player.position.z + 20); audio.sfx('jump'); fx.shake(0.9);
 }
 function bossBeaten() {
   const kind = G.rng() < 0.5 ? 'spread' : 'rapid';
@@ -228,6 +232,68 @@ function interludeStatus() {
   return null;
 }
 
+// ---------------------------------------------------------------- debug menu (F2)
+const dbg = { open: false, round: 0 };
+const dbgEl = document.getElementById('debug'), dbgText = document.getElementById('debug-text');
+function drawDebug() {
+  if (!dbgText) return;
+  dbgText.innerHTML = [
+    '<b>FUTURE DEFENDER · DEBUG</b>          F2 / Esc: close',
+    '',
+    `round  <b>${dbg.round + 1}</b>   (+ / -)       level ${dbg.round * ROUND}..${dbg.round * ROUND + ROUND - 1}`,
+    '',
+    '<b>1</b>  Metro          <b>2</b>  Wasteland      <b>3</b>  Ocean',
+    '<b>4</b>  Deep space     <b>5</b>  Boss now',
+    `<b>6</b>  Invincible: ${debug.invincible ? 'ON' : 'off'}`,
+    '<b>7</b>  Full shield + brake          <b>0</b>  Extra ship',
+    '<b>8</b>  Keep spread    <b>9</b>  Keep rapid     <b>B</b>  Bomb',
+    '',
+    'Cheats switch off the high score for this run.',
+  ].join('\n');
+}
+function showDebug(on) {
+  dbg.open = on;
+  if (dbgEl) dbgEl.classList.toggle('show', on);
+  if (on) drawDebug();
+}
+function goSection(offset) {
+  const idx = dbg.round * ROUND + offset;
+  warp(idx);
+  if (offset === ROUND - 1) { pickupState.dropWeapon(); interlude.start(idx); hud.banner(BIOME_BANNERS.space); }
+}
+function cheat(code) {
+  if (G.state !== 'play' && G.state !== 'pause') startRun();
+  G.cheated = true;
+  switch (code) {
+    case 'Digit1': goSection(0); break;
+    case 'Digit2': goSection(3); break;
+    case 'Digit3': goSection(6); break;
+    case 'Digit4': goSection(ROUND - 1); break;
+    case 'Digit5':
+      if (interlude.phase === 'off' || interlude.phase === 'over') goSection(ROUND - 1);
+      interlude.debugCallBoss();
+      break;
+    case 'Digit6': debug.invincible = !debug.invincible; break;
+    case 'Digit7': pickupState.collect('shield'); G.cap = 1; break;
+    case 'Digit8': pickupState.keepWeapon('spread'); break;
+    case 'Digit9': pickupState.keepWeapon('rapid'); break;
+    case 'Digit0': grantLife(); break;
+    case 'KeyB': collect('bomb'); break;
+    case 'Equal': case 'NumpadAdd': case 'BracketRight': dbg.round = Math.min(20, dbg.round + 1); G.cheated = G.cheated; break;
+    case 'Minus': case 'NumpadSubtract': case 'Slash': dbg.round = Math.max(0, dbg.round - 1); break;
+    default: return false;
+  }
+  return true;
+}
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'F2') { e.preventDefault(); showDebug(!dbg.open); return; }
+  if (!dbg.open) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (e.code === 'Escape') { showDebug(false); return; }
+  const round = /Equal|Minus|NumpadAdd|NumpadSubtract|BracketRight|Slash/.test(e.code);
+  if (cheat(e.code)) { drawDebug(); if (!round) showDebug(false); }
+}, true);
+
 enemies.onHit = (x, y, z) => { fx.burst('spark', x, y, z); audio.sfx('hit'); };
 enemies.onBurst = () => { fx.shake(0.3); audio.sfx('explosion'); };
 enemies.rowAhead = (z) => world.nextRowDistance(z);
@@ -252,14 +318,22 @@ function tick(dt, inp) {
   G.tickCount++; G.sinceDrop += dt;
 
   const target = rules.speedForLevel(world.level) * (G.jump ? CONFIG.interlude.jumpFactor : 1);
-  G.cruise += (target - G.cruise) * Math.min(1, dt * (G.jump ? 1.5 : 0.8));
+  G.cruise += (target - G.cruise) * Math.min(1, dt * (G.jump ? 3 : 0.8));
   // afterburner: lights in 0.1 s, takes 0.3 s to wind down; strafing stays as it is
   const AB = CONFIG.afterburner;
   const burning = inp.boost && !G.jump;
   G.burn = burning ? Math.min(1, G.burn + dt / AB.rampUp) : Math.max(0, G.burn - dt / AB.rampDown);
-  player.speed = G.cruise * (1 + (AB.factor - 1) * G.burn);
+  // brake capacitor: drains fast, refills slowly, will not restart from nearly empty
+  const BR = CONFIG.brake;
+  if (G.brakeLock && !inp.brake) G.brakeLock = false;   // an empty capacitor needs the button let go first
+  const braking = inp.brake && !G.brakeLock && !G.jump && (G.brake > 0 || G.cap >= BR.minCharge);
+  if (braking && G.brake === 0) audio.sfx('brake');
+  G.brake = braking ? Math.min(1, G.brake + dt / BR.rampUp) : Math.max(0, G.brake - dt / BR.rampDown);
+  G.cap = braking ? Math.max(0, G.cap - dt / BR.drainSeconds) : Math.min(1, G.cap + dt / BR.rechargeSeconds);
+  if (braking && G.cap <= 0) G.brakeLock = true;
+  player.speed = G.cruise * (1 + (AB.factor - 1) * G.burn) * (1 - (1 - BR.factor) * G.brake);
   if (G.burn > 0 && !G.jump) {
-    G.burnPoints += (player.speed - G.cruise) * dt * AB.pointsPerUnit;
+    G.burnPoints += Math.max(0, player.speed - G.cruise) * dt * AB.pointsPerUnit;
     const whole = Math.floor(G.burnPoints);
     if (whole > 0) { G.burnPoints -= whole; addScore(whole); }
   }
@@ -291,12 +365,14 @@ function tick(dt, inp) {
   }
   pickupState.tick(dt);
   if (G.shieldFlash > 0) G.shieldFlash = Math.max(0, G.shieldFlash - dt);
+  if (G.powerFlash > 0) { G.powerFlash = Math.max(0, G.powerFlash - dt); if (G.tickCount % 3 === 0) fx.trail(p.x, p.y, p.z, fx.palette.GOLD, 7, 0.35); }
 
   // effects that follow the simulation
   if (G.tickCount % 2 === 0) {
     for (let i = 0; i < shots.length; i++) { const s = shots[i]; if (s.active) fx.trail(s.x, s.y, s.z - 2, 4); }
     fx.exhaust(p.x, p.y, p.z, player.speed);
     if (G.burn > 0.3) fx.exhaust(p.x, p.y, p.z, player.speed);   // the afterburner flame
+    if (G.jump) fx.jumpStreaks(p.x, p.y, p.z, 10);
   }
   if (G.tickCount % 3 === 0) fx.ambient(p.x, 0, p.z, 1, AMBIENT[world.biome] ?? 4);
 
@@ -321,6 +397,8 @@ function updateCamera(dt, snap = false) {
   cam.y += (p.y * CONFIG.cameraHeightFollow + CONFIG.cameraUp - cam.y) * k;
   camera.position.set(cam.x + fx.shakeX, cam.y + fx.shakeY, CONFIG.cameraBack);
   camera.rotation.set(-CONFIG.cameraPitch, 0, -player.roll * 0.1);
+  const fov = G.jump ? Math.max(cam.baseFov, CONFIG.interlude.jumpFov) : cam.baseFov;
+  if (Math.abs(camera.fov - fov) > 0.01) { camera.fov += (fov - camera.fov) * (snap ? 1 : Math.min(1, dt * 4)); camera.updateProjectionMatrix(); }
 }
 function attractCamera(time) {
   camera.position.set(Math.sin(time * 0.23) * 12, 15 + Math.sin(time * 0.31) * 4, CONFIG.cameraBack);
@@ -331,7 +409,7 @@ function resize() {
   const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
   const aspect = w / h;
   const need = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(rad(36)) / aspect));   // keep at least 72 degrees across
-  camera.fov = clamp(Math.max(CONFIG.cameraFov, need), CONFIG.cameraFov, CONFIG.cameraMaxFov);
+  camera.fov = cam.baseFov = clamp(Math.max(CONFIG.cameraFov, need), CONFIG.cameraFov, CONFIG.cameraMaxFov);
   camera.aspect = aspect;
   camera.updateProjectionMatrix();
   const halfWidth = CONFIG.cameraBack * Math.tan(rad(camera.fov / 2)) * aspect;
@@ -376,7 +454,7 @@ function render(dt) {
     hud.update({
       score: G.score, highScore: Math.max(G.highScore, G.score), lives: player.lives, level: world.level, band: player.band,
       y: player.position.y, weapon: pickupState.weapon, weaponRemaining: pickupState.weaponRemaining, weaponKept: pickupState.weaponKept,
-      interlude: interludeStatus(), chain: chain.count, burn: G.burn, shieldHp: pickupState.shieldHp, shieldLevel: pickupState.shieldLevel,
+      interlude: interludeStatus(), chain: chain.count, burn: G.burn, cap: G.cap, braking: G.brake > 0.05, cheated: G.cheated, shieldHp: pickupState.shieldHp, shieldLevel: pickupState.shieldLevel,
     });
   }
 
@@ -413,7 +491,7 @@ function frame(ms) {
       break;
     case 'play':
       if (pauseEdge) { setState('pause'); break; }
-      if (!FD.manual) {
+      if (!FD.manual && !dbg.open) {
         acc += dt;
         while (acc >= CONFIG.fixedDt && G.state === 'play') { tick(CONFIG.fixedDt, inp); acc -= CONFIG.fixedDt; }
       }
@@ -459,7 +537,8 @@ const FD = {
   get highScore() { return G.highScore; },
   setState, startRun, toTitle, warp, step, frame, collect, corridorOnScreen,
   crtActive: () => title.crtActive(),
-  interlude, chain,
+  interlude, chain, cheat, showDebug,
+  get cap() { return G.cap; },
   get burn() { return G.burn; },
   get jumping() { return G.jump; },
   spawn: (type, dz, band, x) => enemies.spawn({ type, band, x, z: player.position.z + dz, pattern: 'single', phase: 0 }),

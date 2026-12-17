@@ -1,7 +1,7 @@
 // DOM side of input: listeners and gamepad polling. The merging itself is in inputmerge.js.
 import { mergeInput } from './inputmerge.js';
 
-const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Escape', 'KeyP', 'KeyM', 'Enter', 'Tab']);
+const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Escape', 'KeyP', 'KeyM', 'Enter', 'Tab', 'ShiftLeft', 'F2']);
 
 export function createInput(target = window) {
   const keys = new Set();

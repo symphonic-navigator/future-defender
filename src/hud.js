@@ -13,9 +13,9 @@ export function createHud(root = document) {
     chipWeapon: $('chip-weapon'), weaponName: $('weapon-name'), weaponBar: $('weapon-bar'), chipShield: $('chip-shield'), shieldBar: root.querySelector('#chip-shield .bar i'), shieldName: root.querySelector('#chip-shield .name'),
     banner: $('banner'), pause: $('pause'), gameover: $('gameover'), titleUi: $('title-ui'), titleHi: $('title-hi'),
     goScore: $('go-score'), goHi: $('go-hi'), goLevel: $('go-level'), goNew: $('go-new'), goContinue: $('go-continue'),
-    scanlines: $('scanlines'), tint: $('tint'), interlude: $('interlude'), chain: $('chain'), burner: $('burner'),
+    scanlines: $('scanlines'), tint: $('tint'), interlude: $('interlude'), chain: $('chain'), burner: $('burner'), brakeChip: $('chip-brake'), brakeBar: $('brake-bar'), cheat: $('cheat'), pickupBox: $('pickup'),
   };
-  const last = { score: -1, hi: -1, lives: -1, level: -1, band: -1, weapon: '', weaponKept: null, shieldHp: -1, shieldLevel: -1, interlude: undefined, chain: -1, burning: null };
+  const last = { score: -1, hi: -1, lives: -1, level: -1, band: -1, weapon: '', weaponKept: null, shieldHp: -1, shieldLevel: -1, interlude: undefined, chain: -1, burning: null, cap: -1, braking: null, cheated: null };
   const maxY = CONFIG.bands * CONFIG.bandHeight;
   let tint = 0;
 
@@ -42,6 +42,13 @@ export function createHud(root = document) {
         el.chain.classList.toggle('on', s.chain > 0);
         last.chain = s.chain;
       }
+      if (el.brakeChip) {
+        el.brakeChip.classList.add('on');
+        const cap = Math.round((s.cap ?? 1) * 100) / 100;
+        if (cap !== last.cap) { el.brakeBar.style.transform = `scaleX(${cap.toFixed(2)})`; el.brakeChip.classList.toggle('low', cap < CONFIG.brake.minCharge); last.cap = cap; }
+        if (s.braking !== last.braking) { el.brakeChip.classList.toggle('active', !!s.braking); last.braking = s.braking; }
+      }
+      if (el.cheat && s.cheated !== last.cheated) { el.cheat.classList.toggle('on', !!s.cheated); last.cheated = s.cheated; }
       const burning = (s.burn ?? 0) > 0.05;
       if (el.burner && burning !== last.burning) { el.burner.classList.toggle('on', burning); last.burning = burning; }
       if (el.interlude && s.interlude !== last.interlude) {
@@ -57,6 +64,14 @@ export function createHud(root = document) {
       }
       const lvl = Math.round(s.shieldLevel * 200) / 200;
       if (lvl !== last.shieldLevel) { el.shieldBar.style.transform = `scaleX(${lvl.toFixed(3)})`; last.shieldLevel = lvl; }
+    },
+
+    /** Level-up style pop on the pickup chips and a golden edge glow. */
+    powerUp(kind) {
+      const chip = kind === 'shield' ? el.chipShield : el.chipWeapon;
+      for (const e of [chip, el.tint]) { if (!e) continue; e.classList.remove('pop'); void e.offsetWidth; }
+      if (chip) chip.classList.add('pop');
+      if (el.tint) { el.tint.classList.add('gold'); el.tint.style.opacity = '0.9'; tint = 0.9; setTimeout(() => el.tint.classList.remove('gold'), 700); }
     },
 
     /** Big chrome text across the screen for a moment. */

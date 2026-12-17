@@ -59,6 +59,15 @@ export function createAudio() {
     pickup() { [72, 76, 79, 84].forEach((n, i) => tone('square', NOTE(n), NOTE(n), 0.09, 0.12, i * 0.055)); },
     shield() { tone('sawtooth', 180, 1400, 0.3, 0.18); noise(0.3, 0.15, 800, 6000, 0, sfxBus, 'bandpass'); },
     bomb() { noise(1.7, 0.7, 6000, 60); tone('sine', 200, 22, 1.4, 0.7); tone('square', 1800, 90, 0.9, 0.12); },
+    powerUp() {
+      // a rising level-up run with a shimmer on top
+      [60, 64, 67, 72, 76, 79, 84].forEach((n, i) => tone('square', NOTE(n), NOTE(n), 0.12, 0.12, i * 0.045));
+      [84, 88, 91, 96].forEach((n, i) => tone('triangle', NOTE(n), NOTE(n + 12), 0.35, 0.08, 0.3 + i * 0.06));
+      tone('sawtooth', 220, 1760, 0.5, 0.06, 0.05);
+      noise(0.6, 0.08, 4000, 12000, 0.25, sfxBus, 'highpass');
+    },
+    jump() { tone('sawtooth', 80, 1600, 1.1, 0.16); noise(1.2, 0.22, 300, 9000, 0, sfxBus, 'bandpass'); },
+    brake() { tone('sawtooth', 900, 120, 0.35, 0.1); noise(0.3, 0.12, 2000, 300, 0, sfxBus, 'lowpass'); },
     life() { [72, 76, 79, 76, 79, 84, 88].forEach((n, i) => tone('square', NOTE(n), NOTE(n), 0.11, 0.13, i * 0.08)); },
     playerDeath() { SFX.bigExplosion(); tone('sawtooth', 700, 50, 0.9, 0.25); },
     wallWarning() { tone('square', 620, 620, 0.07, 0.1); tone('square', 620, 620, 0.07, 0.1, 0.12); },

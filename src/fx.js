@@ -140,7 +140,7 @@ export function createFx(scene, renderer, camera) {
     shakeX: 0,
     shakeY: 0,
 
-    /** kind: 'spark' | 'explosion' | 'bigExplosion' | 'pickup' | 'shieldBurst' | 'bomb' | 'gate' | 'muzzle' | 'block' */
+    /** kind: 'spark' | 'explosion' | 'bigExplosion' | 'pickup' | 'powerUp' | 'shieldBurst' | 'bomb' | 'gate' | 'muzzle' | 'block' */
     burst(kind, x, y, z) {
       switch (kind) {
         case 'spark':
@@ -171,6 +171,13 @@ export function createFx(scene, renderer, camera) {
           ring(x, y, z, 12, 0.4, 0x5cff8a);
           fx.flash(0.1);
           break;
+        case 'powerUp':
+          // level-up: a column of light rising off the ship, two rings, a gold flash
+          sphere(420, x, y, z, 70, 1.1, 9, [GOLD, WHITE, YELLOW, CYAN], false, 70);
+          for (let i = 0; i < 90; i++) emit(x + sym() * 3, y, z + sym() * 3, sym() * 4, 30 + rnd() * 45, sym() * 4, 0.9 + rnd() * 0.5, 5, rnd() < 0.5 ? GOLD : WHITE, false);
+          ring(x, y, z, 26, 0.5, 0xffd36e); ring(x, y, z, 40, 0.8, 0xffffff, true);
+          fx.flash(0.45); fx.shake(0.25);
+          break;
         case 'shieldBurst':
           sphere(700, x, y, z, 120, 0.9, 9, [GREEN, CYAN, WHITE], false, 50);
           ring(x, y, z, 45, 0.55, 0x5cff8a); ring(x, y, z, 30, 0.75, 0x6ff2ff, true);
@@ -198,6 +205,13 @@ export function createFx(scene, renderer, camera) {
     exhaust(x, y, z, speed) {
       emit(x - 0.42, y, z - 2.6, sym() * 2, sym() * 2, speed * 0.55, 0.2, 4, rnd() < 0.5 ? CYAN : WHITE, false);
       emit(x + 0.42, y, z - 2.6, sym() * 2, sym() * 2, speed * 0.55, 0.2, 4, rnd() < 0.5 ? CYAN : BLUE, false);
+    },
+    /** Hyperjump: long light streaks all around the ship; call every step while jumping. */
+    jumpStreaks(x, y, z, n) {
+      for (let i = 0; i < n; i++) {
+        const a = rnd() * Math.PI * 2, r = 14 + rnd() * 50;
+        emit(x + Math.cos(a) * r, Math.max(0.5, y + Math.sin(a) * r * 0.6), z + 120 + rnd() * 260, 0, 0, 0, 0.5, 9, rnd() < 0.6 ? WHITE : (rnd() < 0.5 ? CYAN : VIOLET), false);
+      }
     },
     /** Dust and light streaks rushing past; `n` per call. */
     ambient(x, y, z, n, colorIndex) {

@@ -307,6 +307,30 @@ try {
   }, H).catch((e) => String(e));
   check('flying through a bonus gate grants a power-up and says so', k && /BONUS GATE/.test(k.banner), JSON.stringify(k));
 
+  k = await fd(page, () => {
+    __fd.startRun(3, { empty: true }); __fd.step(1.5);
+    const cruise = __fd.player.speed;
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ShiftLeft' }));
+    __fd.step(0.2); const slow = __fd.player.speed / cruise;
+    __fd.step(1.5); const empty = { cap: __fd.cap, ratio: __fd.player.speed / cruise };
+    __fd.step(1.0); const stillHeld = __fd.player.speed / cruise;
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ShiftLeft' }));
+    __fd.step(3); const refill = __fd.cap;
+    return { slow, empty, stillHeld, refill };
+  }).catch((e) => String(e));
+  check('brake: slows hard at once, the capacitor empties in about a second and refills slowly',
+    k && Math.abs(k.slow - 0.4) < 0.03 && k.empty.cap < 0.1 && k.empty.ratio > 0.99 && k.stillHeld > 0.99 && k.refill > 0.2 && k.refill < 0.4, JSON.stringify(k));
+  k = await fd(page, () => {
+    __fd.startRun(3, { empty: true }); __fd.step(0.3);
+    __fd.showDebug(true);
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit5' }));
+    const open = document.getElementById('debug').classList.contains('show');
+    __fd.step(0.2);
+    return { open, biome: __fd.world.biome, boss: !!__fd.enemies.boss(), phase: __fd.interlude.phase, cheated: __fd.G.cheated };
+  }).catch((e) => String(e));
+  check('debug menu: "Boss now" jumps into deep space with the boss, and marks the run as cheated',
+    k && !k.open && k.biome === 'space' && k.boss && k.phase === 'boss' && k.cheated, JSON.stringify(k));
+
   // ---------------------------------------------------------------- deep-space interlude
   k = await fd(page, () => {
     __fd.manual = true; __fd.startRun(7, { invincible: true }); __fd.step(0.5);
@@ -316,7 +340,7 @@ try {
     const entered = { biome: __fd.world.biome, phase: __fd.interlude.phase };
     __fd.step(5);
     const waves = __fd.enemies.activeCount();
-    for (let i = 0; i < __fd.CONFIG.interlude.killGoal; i++) __fd.interlude.onKill('drone');
+    for (let i = 0; i < __fd.interlude.goal; i++) __fd.interlude.onKill('drone');
     __fd.step(3);
     const boss = __fd.enemies.boss();
     const bossSeen = !!boss && __fd.interlude.phase === 'boss';
@@ -339,7 +363,7 @@ try {
     __fd.step(__fd.CONFIG.interlude.waveSeconds + 0.5);
     return { phase: __fd.interlude.phase, jump: __fd.jumping, banner: document.getElementById('banner').textContent, boss: !!__fd.enemies.boss() };
   }).catch((e) => String(e));
-  check('too few kills: no boss, and the banner says how close it was', k && k.phase === 'over' && k.jump && !k.boss && /NOT REACHED/.test(k.banner) && /\/ 20/.test(k.banner), JSON.stringify(k));
+  check('too few kills: no boss, and the banner says how close it was', k && k.phase === 'over' && k.jump && !k.boss && /NOT REACHED/.test(k.banner) && /\/ 25/.test(k.banner), JSON.stringify(k));
   await fd(page, () => { __fd.manual = false; __fd.toTitle(); });
 
   check('no console errors', errors.length === 0, errors.slice(0, 3).join(' | '));

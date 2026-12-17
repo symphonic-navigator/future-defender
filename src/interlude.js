@@ -3,6 +3,7 @@
 // weapon that lasts until the ship is lost or the next interlude begins. Too few kills: no boss,
 // and the player is told how close it was.
 import { CONFIG } from './config.js';
+import { ROUND } from './trackgen.js';
 
 const WAVE_TYPES = (level) => [['drone', 5], ['weaver', 3], ['diver', level >= 9 ? 2 : 1], ['gunship', level >= 19 ? 1 : 0]];
 
@@ -20,7 +21,7 @@ function weighted(rng, table) {
 export function createInterlude({ rng, spawn }) {
   const C = CONFIG.interlude;
   const W = CONFIG.corridorHalfWidth;
-  const s = { phase: 'off', t: 0, kills: 0, waveT: 0, level: 0, gid: 0 };
+  const s = { phase: 'off', t: 0, kills: 0, waveT: 0, level: 0, gid: 0, goal: C.killGoals[0] };
 
   function spawnWave(pz) {
     const type = weighted(rng, WAVE_TYPES(s.level));
@@ -43,18 +44,25 @@ export function createInterlude({ rng, spawn }) {
     /** 'off' | 'waves' | 'boss' | 'over' */
     get phase() { return s.phase; },
     get kills() { return s.kills; },
-    get goal() { return C.killGoal; },
+    get goal() { return s.goal; },
     /** Seconds left in the current phase. */
     get timeLeft() { return Math.max(0, (s.phase === 'waves' ? C.waveSeconds : s.phase === 'boss' ? C.bossSeconds : 0) - s.t); },
 
-    start(level) { s.phase = 'waves'; s.t = 0; s.kills = 0; s.waveT = 0.8; s.level = level; },
+    /** @param level the space section's level: 9 is the first interlude, 19 the second, ... */
+    start(level) {
+      const round = Math.floor(level / ROUND);
+      s.goal = C.killGoals[Math.min(round, C.killGoals.length - 1)];
+      s.phase = 'waves'; s.t = 0; s.kills = 0; s.waveT = 0.8; s.level = level;
+    },
+    /** Debug: count enough kills to call the boss on the next tick. */
+    debugCallBoss() { if (s.phase === 'waves') s.kills = s.goal; },
     stop() { s.phase = 'off'; s.t = 0; },
 
     /** @returns {null|'boss'|'missed'|'escaped'} what just happened */
     tick(dt, pz) {
       if (s.phase === 'waves') {
         s.t += dt; s.waveT -= dt;
-        if (s.kills >= C.killGoal) { s.phase = 'boss'; s.t = 0; return 'boss'; }
+        if (s.kills >= s.goal) { s.phase = 'boss'; s.t = 0; return 'boss'; }
         if (s.t >= C.waveSeconds) { s.phase = 'over'; return 'missed'; }
         if (s.waveT <= 0) { s.waveT = C.waveEvery; spawnWave(pz); }
       } else if (s.phase === 'boss') {

@@ -61,3 +61,10 @@ test('afterburner: Tab on the keyboard, B or X on the pad; A stays fire', () => 
   assert.equal(mergeInput(new Set(), btn(2)).boost, true, 'X');
   const a = mergeInput(new Set(), btn(0)); assert.equal(a.boost, false); assert.equal(a.fire, true);
 });
+
+test('brake: Left Shift or L2', () => {
+  const l2 = { axes: [0, 0], buttons: Array.from({ length: 17 }, (_, k) => ({ pressed: false, value: k === 6 ? 0.8 : 0 })) };
+  assert.equal(mergeInput(new Set(['ShiftLeft']), null).brake, true);
+  assert.equal(mergeInput(new Set(), l2).brake, true);
+  assert.equal(mergeInput(new Set(), null).brake, false);
+});

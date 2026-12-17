@@ -68,6 +68,16 @@
   #burner { position: absolute; bottom: 17vh; left: 0; right: 0; text-align: center; font-size: clamp(12px, 1.4vw, 19px); font-style: italic;
     color: #ff9a3c; text-shadow: 0 0 10px #ff5a1c; letter-spacing: .2em; opacity: 0; transition: opacity .08s; }
   #burner.on { opacity: 1; }
+  #chip-brake { color: #8ad0ff; } #chip-brake.low { color: #5a6a88; } #chip-brake.active { color: #fff; text-shadow: 0 0 10px #8ad0ff; }
+  .chip.pop { animation: pop .65s ease-out; }
+  @keyframes pop { 0% { transform: scale(1); filter: brightness(1); } 20% { transform: scale(1.45); filter: brightness(3) drop-shadow(0 0 14px #ffd36e); } 100% { transform: scale(1); filter: brightness(1); } }
+  #tint.gold { background: radial-gradient(ellipse at center, transparent 45%, rgba(255, 200, 60, .55) 100%) !important; }
+  #cheat { position: absolute; bottom: 1.2vh; left: 2.4vw; font-size: 11px; color: #ff1a6e; opacity: 0; letter-spacing: .1em; }
+  #cheat.on { opacity: .8; }
+  #debug { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(4, 2, 16, .82); z-index: 50; }
+  #debug.show { display: flex; }
+  #debug pre { font: 15px/1.7 monospace; color: #cfe6ff; border: 1px solid #a97bff; padding: 18px 26px; box-shadow: 0 0 24px #a97bff55; background: #0a0624; }
+  #debug b { color: #ffd23c; font-weight: normal; }
   #chip-weapon.kept .bar i { animation: kept 1.2s ease-in-out infinite; }
   @keyframes kept { 50% { opacity: .55; } }
   #chip-shield.empty { color: #ff1a6e; animation: shield-empty .5s steps(2) infinite; }
@@ -126,12 +136,16 @@
   <div id="pickup">
     <div class="chip" id="chip-weapon"><div class="name" id="weapon-name">SPREAD</div><div class="bar"><i id="weapon-bar"></i></div></div>
     <div class="chip" id="chip-shield"><div class="name">SHIELD</div><div class="bar"><i></i></div></div>
+    <div class="chip" id="chip-brake"><div class="name">BRAKE</div><div class="bar"><i id="brake-bar"></i></div></div>
   </div>
   <div id="banner"></div>
   <div id="interlude"></div>
   <div id="chain"></div>
   <div id="burner">AFTERBURNER</div>
+  <div id="cheat">CHEATS ON · NO HIGH SCORE</div>
 </div>
+
+<div id="debug" class="layer"><pre id="debug-text"></pre></div>
 
 <div id="title-ui" class="layer overlay">
   <div class="pix start blink">PRESS FIRE TO START</div>

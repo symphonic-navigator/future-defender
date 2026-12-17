@@ -102,6 +102,16 @@ export const CONFIG = deepFreeze({
     pointsPerUnit: 1,       // score per unit of distance flown on top of normal speed
   },
 
+  // --- brake capacitor (L2, or Left Shift) ---------------------------------
+  brake: {
+    factor: 0.4,            // forward speed while braking: time to pull up at a wall
+    rampUp: 0.1,
+    rampDown: 0.2,
+    drainSeconds: 1.2,      // a full capacitor lasts this long
+    rechargeSeconds: 14,    // from empty to full: an emergency tool, not a habit
+    minCharge: 0.15,        // below this it will not fire up again from cold
+  },
+
   // --- chains and bonus gates ----------------------------------------------
   chainLength: 3,           // cleared formations in a row that earn a power-up
   bonusGateChance: 0.25,    // share of two-gap walls whose upper gap is a bonus gate
@@ -111,10 +121,11 @@ export const CONFIG = deepFreeze({
   interlude: {
     seconds: 80,            // length of the space section at section speed; a hyperjump ends it early
     waveSeconds: 30,        // time to fight off the waves
-    killGoal: 20,           // kills inside waveSeconds that call the boss
+    killGoals: [25, 30, 35], // kills inside waveSeconds that call the boss: 1st, 2nd, 3rd and later interludes
     waveEvery: 2.0,         // a new wave this often
     bossSeconds: 45,        // the boss escapes after this long
-    jumpFactor: 4,          // hyperjump speed multiplier once the interlude is over
+    jumpFactor: 8,          // hyperjump speed multiplier once the interlude is over (twice as fast = half the time)
+    jumpFov: 96,            // the view opens up while jumping
   },
 
   // --- pools ---------------------------------------------------------------
