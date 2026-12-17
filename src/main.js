@@ -63,6 +63,7 @@ const G = {
   brake: 0,                 // brake 0..1
   cap: 1,                   // brake capacitor charge 0..1
   cheated: false,           // a cheat was used: this run's score is not saved
+  mood: 'normal',
   wx: { phase: 'off', t: 0, kind: 'urban', level: -1 },   // weather
   lastRun: null,            // {score, level, date} of the last finished run, for the brag link           // seconds the shield bubble still shows after an absorbed hit
   stateT: 0,
@@ -99,7 +100,7 @@ function startRun(seed = ((Date.now() % 2147483647) ^ Math.floor(Math.random() *
   G.rng = makeRng((seed ^ 0x9e3779b9) >>> 0);
   G.sinceDrop = CONFIG.dropMinGap * 0.5;
   debug.invincible = !!opts.invincible; debug.kills.length = 0; debug.rowHits = 0; debug.structHits = 0;
-  player.reset(); enemies.reset(); pickups.reset(); pickupState.reset(); fx.reset(); G.shieldFlash = 0; G.jump = false; interlude.stop(); chain.reset(); G.burn = 0; G.burnPoints = 0; G.cruise = rules.speedForLevel(0); G.brake = 0; G.cap = 1; G.brakeLock = false; G.cheated = !!opts.invincible; stopWeather();
+  player.reset(); enemies.reset(); pickups.reset(); pickupState.reset(); fx.reset(); G.shieldFlash = 0; G.jump = false; interlude.stop(); chain.reset(); G.burn = 0; G.burnPoints = 0; G.cruise = rules.speedForLevel(0); G.brake = 0; G.cap = 1; G.brakeLock = false; G.cheated = !!opts.invincible; stopWeather(); G.mood = 'normal'; audio.music.setMood('normal');
   world.reset(seed, 0, opts);
   cam.x = 0; cam.y = player.position.y * CONFIG.cameraHeightFollow + CONFIG.cameraUp;
   audio.music.setLevel(0); audio.music.start();
@@ -422,6 +423,9 @@ function tick(dt, inp) {
   }
   if (interlude.phase !== 'off') { const ev = interlude.tick(dt, p.z); if (ev) interludeEvent(ev); }
   tickWeather(dt);
+  // music follows the drama: storms darken it, the boss turns it phrygian and fast
+  const mood = interlude.phase === 'boss' ? 'boss' : (G.wx.phase === 'warn' || G.wx.phase === 'in' || G.wx.phase === 'hold') ? 'storm' : 'normal';
+  if (mood !== G.mood) { G.mood = mood; audio.music.setMood(mood); }
   player.fireRate = CONFIG.fireRate * (pickupState.weapon === 'rapid' ? CONFIG.rapidFactor : 1);
   player.shotPattern = pickupState.weapon === 'spread' ? 'spread' : 'single';
 

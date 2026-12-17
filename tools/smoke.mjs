@@ -333,10 +333,10 @@ try {
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit5' }));
     const open = document.getElementById('debug').classList.contains('show');
     __fd.step(0.2);
-    return { open, biome: __fd.world.biome, boss: !!__fd.enemies.boss(), phase: __fd.interlude.phase, cheated: __fd.G.cheated };
+    return { open, biome: __fd.world.biome, boss: !!__fd.enemies.boss(), phase: __fd.interlude.phase, cheated: __fd.G.cheated, music: __fd.audio.music.mood };
   }).catch((e) => String(e));
   check('debug menu: "Boss now" jumps into deep space with the boss, and marks the run as cheated',
-    k && !k.open && k.biome === 'space' && k.boss && k.phase === 'boss' && k.cheated, JSON.stringify(k));
+    k && !k.open && k.biome === 'space' && k.boss && k.phase === 'boss' && k.cheated && k.music === 'boss', JSON.stringify(k));
 
   k = await fd(page, () => {
     __fd.manual = true; __fd.startRun(3, { empty: true }); __fd.step(0.3);
@@ -371,12 +371,12 @@ try {
     __fd.startRun(3, { empty: true }); __fd.warp(3); __fd.step(0.2);
     __fd.showDebug(true); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
     const banner = document.getElementById('banner').textContent;
-    __fd.step(6); const full = __fd.world.weatherAmount;
+    __fd.step(6); const full = __fd.world.weatherAmount; const stormMusic = __fd.audio.music.mood;
     __fd.step(20); const after = __fd.world.weatherAmount;
     __fd.frame(16);
-    return { banner, full, after };
+    return { banner, full, after, stormMusic, afterMusic: __fd.audio.music.mood };
   }).catch((e) => String(e));
-  check('weather: announced, rolls in to full strength, then clears again', k && /SANDSTORM INCOMING/.test(k.banner) && k.full > 0.99 && k.after === 0, JSON.stringify(k));
+  check('weather: announced, rolls in to full strength, then clears again', k && /SANDSTORM INCOMING/.test(k.banner) && k.full > 0.99 && k.after === 0 && k.stormMusic === 'storm' && k.afterMusic === 'normal', JSON.stringify(k));
 
   // ---------------------------------------------------------------- deep-space interlude
   k = await fd(page, () => {

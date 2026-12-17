@@ -11,10 +11,42 @@ const BARS = [
 const BASS_STEPS = [0, -1, 12, 0, -1, 0, 12, -1, 0, -1, 12, 0, 7, -1, 12, 7];   // semitone offsets per 16th, -1 = rest
 const ARP_STEPS = [0, 1, 2, 3, 2, 1, 2, 3, 0, 1, 2, 3, 3, 2, 1, 2];
 
+/**
+ * The same tune in three moods. 'storm' (fog, sandstorm, typhoon): darker minor turn with a harmonic-minor
+ * E chord, a relentless eighth-note bass and a lower, grittier arpeggio. 'boss': phrygian and faster, with a
+ * double-time kick, heavier snare and a crash on every bar.
+ */
+const MOODS = {
+  normal: { bars: BARS, bass: BASS_STEPS, arp: ARP_STEPS, tempo: 1, arpUp: 12, arpWave: 'square', kick: [0, 4, 8, 12], snare: [4, 12], crash: false, drone: false },
+  storm: {
+    bars: [
+      { root: 33, chord: [57, 60, 64, 69] },   // Am
+      { root: 29, chord: [53, 57, 60, 65] },   // F
+      { root: 26, chord: [50, 53, 57, 62] },   // Dm
+      { root: 28, chord: [52, 56, 59, 64] },   // E (G sharp: the harmonic-minor pull back to Am)
+    ],
+    bass: [0, 0, 12, 0, 0, 0, 12, 0, 0, 0, 12, 0, 0, 1, 12, 0],
+    arp: [0, 2, 1, 3, 0, 2, 1, 3, 3, 1, 2, 0, 3, 1, 2, 0],
+    tempo: 1.08, arpUp: 0, arpWave: 'sawtooth', kick: [0, 4, 8, 12, 14], snare: [4, 12], crash: false, drone: true,
+  },
+  boss: {
+    bars: [
+      { root: 33, chord: [57, 60, 64, 69] },   // Am
+      { root: 34, chord: [58, 62, 65, 70] },   // Bb: the phrygian half step up, the menace
+      { root: 31, chord: [55, 58, 62, 67] },   // Gm
+      { root: 34, chord: [58, 62, 65, 70] },   // Bb
+    ],
+    bass: [0, 0, 12, 0, 0, 0, 12, 0, 0, 0, 12, 0, 0, 12, 0, 12],
+    arp: [3, 2, 1, 0, 3, 2, 1, 0, 2, 3, 2, 1, 0, 1, 2, 3],
+    tempo: 1.18, arpUp: 12, arpWave: 'sawtooth', kick: [0, 2, 4, 6, 8, 10, 12, 14], snare: [4, 12, 15], crash: true, drone: true,
+  },
+};
+
 export function createAudio() {
   let ctx = null, master = null, sfxBus = null, musicBus = null, noiseBuffer = null;
   let muted = false, lastShot = 0;
   let timer = null, nextStep = 0, step = 0, tempo = 112, playing = false;
+  let mood = MOODS.normal, wantMood = MOODS.normal;
 
   function build() {
     master = ctx.createGain(); master.gain.value = muted ? 0 : 0.8;
@@ -78,25 +110,34 @@ export function createAudio() {
 
   function schedule() {
     if (!ready() || !playing) return;
-    const stepDur = 60 / tempo / 4;
     if (nextStep < ctx.currentTime) nextStep = ctx.currentTime + 0.05;
     while (nextStep < ctx.currentTime + 0.14) {
-      const when = nextStep - ctx.currentTime;
-      const bar = BARS[Math.floor(step / 16) % BARS.length];
       const s = step % 16;
-      const b = BASS_STEPS[s];
+      if (wantMood !== mood && s % 4 === 0) mood = wantMood;   // moods change on the beat, never mid-note
+      const M = mood;
+      const stepDur = 60 / (tempo * M.tempo) / 4;
+      const when = nextStep - ctx.currentTime;
+      const bar = M.bars[Math.floor(step / 16) % M.bars.length];
+      const b = M.bass[s];
       if (b >= 0) {
         const t = ctx.currentTime + when;
         const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
         o.type = 'sawtooth'; o.frequency.value = NOTE(bar.root + b);
-        f.type = 'lowpass'; f.Q.value = 7; f.frequency.setValueAtTime(1500, t); f.frequency.exponentialRampToValueAtTime(180, t + stepDur * 0.95);
-        g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + stepDur * 0.98);
+        f.type = 'lowpass'; f.Q.value = M.drone ? 11 : 7; f.frequency.setValueAtTime(M.drone ? 1100 : 1500, t); f.frequency.exponentialRampToValueAtTime(M.drone ? 140 : 180, t + stepDur * 0.95);
+        g.gain.setValueAtTime(M.drone ? 0.42 : 0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + stepDur * 0.98);
         o.connect(f); f.connect(g); g.connect(musicBus); o.start(t); o.stop(t + stepDur);
       }
-      tone('square', NOTE(bar.chord[ARP_STEPS[s]] + 12), NOTE(bar.chord[ARP_STEPS[s]] + 12), stepDur * 0.8, 0.045, when, musicBus);
-      if (s % 4 === 0) tone('sine', 150, 42, 0.16, 0.7, when, musicBus);                       // kick
-      if (s % 8 === 4) noise(0.14, 0.28, 5000, 1200, when, musicBus, 'bandpass');              // snare
+      const n = bar.chord[M.arp[s]] + M.arpUp;
+      tone(M.arpWave, NOTE(n), NOTE(n), stepDur * 0.8, M.arpWave === 'square' ? 0.045 : 0.035, when, musicBus);
+      if (M.drone && s === 0) {
+        // a low sustained root under the whole bar: the floor drops out from under the player
+        tone('triangle', NOTE(bar.root + 12), NOTE(bar.root + 12), stepDur * 15.5, 0.11, when, musicBus);
+        tone('sawtooth', NOTE(bar.chord[1] - 12), NOTE(bar.chord[1] - 12), stepDur * 15.5, 0.03, when, musicBus);
+      }
+      if (M.kick.includes(s)) tone('sine', 150, 42, 0.16, 0.7, when, musicBus);                // kick
+      if (M.snare.includes(s)) noise(0.14, M.crash ? 0.34 : 0.28, 5000, 1200, when, musicBus, 'bandpass');  // snare
       if (s % 2 === 0) noise(0.03, 0.08, 9000, 7000, when, musicBus, 'highpass');              // hat
+      if (M.crash && s === 0) noise(0.9, 0.16, 12000, 4000, when, musicBus, 'highpass');       // crash
       nextStep += stepDur;
       step++;
     }
@@ -135,6 +176,9 @@ export function createAudio() {
       stop() { playing = false; },
       /** Tempo rises with the level, capped. */
       setLevel(level) { tempo = Math.min(164, 112 + Math.max(0, level) * 2.6); },
+      /** 'normal' | 'storm' | 'boss'. Switches on the next beat. */
+      setMood(name) { wantMood = MOODS[name] ?? MOODS.normal; },
+      get mood() { return Object.keys(MOODS).find((k) => MOODS[k] === wantMood); },
       /** Quieter, e.g. on the title screen. */
       setVolume(v) { if (musicBus) musicBus.gain.value = v; },
     },
