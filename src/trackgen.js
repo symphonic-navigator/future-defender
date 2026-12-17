@@ -49,6 +49,8 @@ function makeWall(rng, z, level, prev, forbidBand, dt) {
     const b2 = pick(rng, [0, 1, 2, 3].filter((b) => b !== band));
     const side = x >= 0 ? -1 : 1;
     gaps.push({ band: b2, x: side * range(rng, 4, lim), width });
+    // now and then the upper of the two gaps is a bonus gate (never the deck band, that one has its own reward)
+    if (rng() < CONFIG.bonusGateChance) { const hi = gaps[0].band > gaps[1].band ? gaps[0] : gaps[1]; if (hi.band >= 1) hi.bonus = true; }
   }
   return { z, type: 'wall', gaps, blockedBands: blockedOf(gaps) };
 }
@@ -230,7 +232,7 @@ function buildSpawns(rng, index, kind, level, rows, structures, length, v, near)
       if (pattern === 'line') x = cx + (k - (size - 1) / 2) * 6;
       else if (pattern === 'column') zz = z + k * 9;
       else if (pattern === 'vee') { const s = k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2); x = cx + s * 5; zz = z + Math.abs(s) * 6; }
-      spawns.push({ z: clamp(zz, 0, length), type, band, x: clamp(x, -(W - 2), W - 2), pattern, phase: k });
+      spawns.push({ z: clamp(zz, 0, length), type, band, x: clamp(x, -(W - 2), W - 2), pattern, phase: k, group: size > 1 ? index * 64 + i + 1 : 0, groupSize: size });
     }
   }
 

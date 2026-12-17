@@ -215,6 +215,8 @@ export function createWorld(scene) {
   const frameGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const structMat = structureMaterial();
   const frameMat = hazardMaterial(0xffffff, 1.0);
+  const bonusMat = hazardMaterial(0xffffff, 1.0);   // colour pulses in render(): bonus gates blink
+  const BONUS = 0xffffff;   // white: no band uses it, so a bonus gate never reads as a height colour
 
   function makeInstanced(geo, mat, cap, withStyle) {
     const g = geo.clone();
@@ -234,10 +236,12 @@ export function createWorld(scene) {
     const cones = makeInstanced(coneGeo, structMat, CONE_CAP, true);
     const frames = makeInstanced(frameGeo, frameMat, FRAME_CAP, false);
     frames.mesh.renderOrder = HAZARD_ORDER;
-    group.add(boxes.mesh, cones.mesh, frames.mesh);
+    const bonus = makeInstanced(frameGeo, bonusMat, 24, false);
+    bonus.mesh.renderOrder = HAZARD_ORDER;
+    group.add(boxes.mesh, cones.mesh, frames.mesh, bonus.mesh);
     group.visible = false;
     scene.add(group);
-    slots.push({ group, boxes, cones, frames, section: null, z0: 0, cursor: 0, used: false, structBoxes: [] });
+    slots.push({ group, boxes, cones, frames, bonus, section: null, z0: 0, cursor: 0, used: false, structBoxes: [] });
   }
 
   function add(inst, x, y0, zRel, w, h, d, hex, style = 0, seed = 0, boost = 1) {
@@ -269,11 +273,12 @@ export function createWorld(scene) {
             const gl = g.x - g.width / 2, gr = g.x + g.width / 2;
             if (gl > left) add(boxes, (left + gl) / 2, b * H, r.z, gl - left, H, 3, 0xffffff, STYLE.wall);
             left = gr;
-            const c = CONFIG.bandColors[b];
-            add(frames, gl, b * H, r.z, 0.5, H, 3.6, c, 0, 0, 1.3);
-            add(frames, gr, b * H, r.z, 0.5, H, 3.6, c, 0, 0, 1.3);
-            add(frames, g.x, b * H - 0.25, r.z, g.width + 0.5, 0.5, 3.6, c, 0, 0, 1.3);
-            add(frames, g.x, (b + 1) * H - 0.25, r.z, g.width + 0.5, 0.5, 3.6, c, 0, 0, 1.3);
+            const c = g.bonus ? BONUS : CONFIG.bandColors[b];
+            const f = g.bonus ? slot.bonus : frames, t = g.bonus ? 0.9 : 0.5;
+            add(f, gl, b * H, r.z, t, H, 3.6, c, 0, 0, 1.3);
+            add(f, gr, b * H, r.z, t, H, 3.6, c, 0, 0, 1.3);
+            add(f, g.x, b * H - 0.25, r.z, g.width + t, t, 3.6, c, 0, 0, 1.3);
+            add(f, g.x, (b + 1) * H - 0.25, r.z, g.width + t, t, 3.6, c, 0, 0, 1.3);
           }
           if (left < XV) add(boxes, (left + XV) / 2, b * H, r.z, XV - left, H, 3, 0xffffff, STYLE.wall);
         }
@@ -361,14 +366,14 @@ export function createWorld(scene) {
     if (options.noStructures) sec.structures = [];
     slot.section = sec; slot.z0 = nextZ; slot.cursor = 0; slot.used = true;
     nextZ += sec.length;
-    slot.boxes.n = slot.cones.n = slot.frames.n = 0;
+    slot.boxes.n = slot.cones.n = slot.frames.n = slot.bonus.n = 0;
     slot.structBoxes.length = 0;
     for (const s of sec.structures) slot.structBoxes.push({ x: s.x, y: s.h / 2, z: slot.z0 + s.z, hw: s.w / 2, hh: s.h / 2, hd: s.d / 2 });
     fillRows(slot, sec.rows);
     fillStructures(slot, sec.structures);
     fillDecor(slot, sec);
     if (sec.gate) fillGate(slot);
-    commit(slot.boxes); commit(slot.cones); commit(slot.frames);
+    commit(slot.boxes); commit(slot.cones); commit(slot.frames); commit(slot.bonus);
     slot.group.visible = true;
   }
 
@@ -455,6 +460,29 @@ export function createWorld(scene) {
       }
       return 0;
     },
+    /** Tests only: put a row (absolute z) into the section the ship is in. */
+    debugInsertRow(row) {
+      const s = slots.find((x) => x.used && row.z >= x.z0 && row.z < x.z0 + x.section.length);
+      if (!s) return false;
+      s.section.rows.push({ ...row, z: row.z - s.z0 });
+      return true;
+    },
+    /** True once per bonus gate when the whole ship flies through it. */
+    bonusGate(player) {
+      const p = player.position, sh = CONFIG.shipHalfExtents;
+      const reach = CONFIG.rowHalfDepth + sh.hd;
+      for (const s of slots) {
+        if (!s.used) continue;
+        for (const r of s.section.rows) {
+          if (Math.abs(s.z0 + r.z - p.z) >= reach) continue;
+          for (const g of r.gaps) {
+            if (!g.bonus || g.taken) continue;
+            if (bandOf(p.y - sh.hh) === g.band && bandOf(p.y + sh.hh - 1e-6) === g.band && Math.abs(p.x - g.x) <= g.width / 2 - sh.hw) { g.taken = true; return true; }
+          }
+        }
+      }
+      return false;
+    },
     collidesWith(player) { return world.collisionKind(player) !== 0; },
 
     /** Deactivate shots that hit rows or structures. Calls onBlock(x, y, z) for each. */
@@ -504,6 +532,7 @@ export function createWorld(scene) {
     },
 
     render(time, origin, camera) {
+      bonusMat.color.set(BONUS).multiplyScalar(0.35 + 1.9 * (0.5 + 0.5 * Math.sin(time * 10)));
       timeUniform.value = time;
       for (const s of slots) if (s.used) s.group.position.z = origin - s.z0;
       groundU.uOrigin.value = origin;

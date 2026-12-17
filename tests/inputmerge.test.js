@@ -53,3 +53,11 @@ test('pause and mute keys', () => {
   assert.equal(mergeInput(new Set(['KeyM']), null).mute, true);
   assert.equal(mergeInput(new Set(), pad([0, 0], { 9: true })).pause, true);
 });
+
+test('afterburner: Tab on the keyboard, B or X on the pad; A stays fire', () => {
+  const btn = (i) => ({ axes: [0, 0], buttons: Array.from({ length: 17 }, (_, k) => ({ pressed: k === i, value: k === i ? 1 : 0 })) });
+  assert.equal(mergeInput(new Set(['Tab']), null).boost, true);
+  assert.equal(mergeInput(new Set(), btn(1)).boost, true, 'B');
+  assert.equal(mergeInput(new Set(), btn(2)).boost, true, 'X');
+  const a = mergeInput(new Set(), btn(0)); assert.equal(a.boost, false); assert.equal(a.fire, true);
+});

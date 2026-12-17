@@ -94,6 +94,19 @@ export const CONFIG = deepFreeze({
   spawnAhead: 400,
   gunshipFromLevel: 2,
 
+  // --- afterburner (Tab, or X / B on the pad) -------------------------------
+  afterburner: {
+    factor: 2.2,            // forward speed while lit; strafing does NOT get faster, that is the risk
+    rampUp: 0.1,            // seconds to full burn
+    rampDown: 0.3,          // seconds to slow down again: think before you light it
+    pointsPerUnit: 1,       // score per unit of distance flown on top of normal speed
+  },
+
+  // --- chains and bonus gates ----------------------------------------------
+  chainLength: 3,           // cleared formations in a row that earn a power-up
+  bonusGateChance: 0.25,    // share of two-gap walls whose upper gap is a bonus gate
+  rewardKinds: ['spread', 'rapid', 'shield', 'bomb'],
+
   // --- deep-space interlude (after every round of the three sectors) -------
   interlude: {
     seconds: 80,            // length of the space section at section speed; a hyperjump ends it early

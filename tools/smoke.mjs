@@ -269,6 +269,44 @@ try {
   await settle();
   await page.keyboard.press('Space');
   check('game over returns to the logo screen, not the boot', await until(() => __fd.state === 'title' && __fd.crtActive() === false));
+  // ---------------------------------------------------------------- afterburner, chains, bonus gates
+  k = await fd(page, () => {
+    __fd.manual = true; __fd.startRun(3, { empty: true }); __fd.step(1.5);
+    const cruise = __fd.player.speed, score0 = __fd.score;
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab' }));
+    __fd.step(0.1); const lit = __fd.player.speed;
+    __fd.step(1.0); const score1 = __fd.score;
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Tab' }));
+    __fd.step(0.15); const half = __fd.player.speed;
+    __fd.step(0.2); const after = __fd.player.speed;
+    return { ratio: lit / cruise, gained: score1 - score0, halfway: half > cruise * 1.2, back: Math.abs(after / cruise - 1) < 0.01, x: __fd.player.position.x };
+  }).catch((e) => String(e));
+  check('afterburner: full burn in 0.1 s, about 0.3 s to slow down, and distance points while lit',
+    k && Math.abs(k.ratio - 2.2) < 0.05 && k.halfway && k.back && k.gained > 50, JSON.stringify(k));
+  k = await fd(page, () => {
+    __fd.startRun(3, { empty: true, invincible: true }); __fd.step(0.2);
+    const banners = [];
+    for (let g = 1; g <= 3; g++) {
+      for (let i = 0; i < 3; i++) __fd.spawn('drone', 60 + i * 3, __fd.player.band, __fd.player.position.x).group = g;
+      __fd.chain.add(g, 3);
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
+      for (let t = 0; t < 40 && __fd.enemies.activeCount() > 0; t++) __fd.step(0.05);
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' }));
+      banners.push(document.getElementById('banner').textContent);
+    }
+    return { count: __fd.chain.count, last: banners[2] };
+  }).catch((e) => String(e));
+  check('three whole formations in a row earn a power-up with a CHAIN banner', k && k.count === 3 && /CHAIN/.test(k.last), JSON.stringify(k));
+  k = await fd(page, (H) => {
+    __fd.startRun(3, { empty: true, invincible: true }); __fd.step(0.2);
+    const z = __fd.player.position.z;
+    // a hand-made wall with a bonus gate right ahead
+    const slot = __fd.world.debugInsertRow({ z: z + 30, type: 'wall', gaps: [{ band: 0, x: -15, width: 18 }, { band: 2, x: 10, width: 18, bonus: true }], blockedBands: [1, 3] });
+    __fd.player.teleport(10, 2.5 * H); __fd.step(1.0);
+    return { banner: document.getElementById('banner').textContent, slot };
+  }, H).catch((e) => String(e));
+  check('flying through a bonus gate grants a power-up and says so', k && /BONUS GATE/.test(k.banner), JSON.stringify(k));
+
   // ---------------------------------------------------------------- deep-space interlude
   k = await fd(page, () => {
     __fd.manual = true; __fd.startRun(7, { invincible: true }); __fd.step(0.5);

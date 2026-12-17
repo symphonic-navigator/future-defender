@@ -126,7 +126,7 @@ export function createEnemies(scene) {
 
   const kills = [];
   let level = 0;
-  let onShot = null, onBurst = null, onHit = null, rowAhead = null;
+  let onShot = null, onBurst = null, onHit = null, rowAhead = null, onEscape = null;
 
   function hitBox(e) {
     const c = CONFIG.enemy[e.type];
@@ -181,7 +181,7 @@ export function createEnemies(scene) {
 
   function kill(e) {
     e.active = false;
-    const k = { type: e.type, x: e.x, y: GROUND[e.type] ? CONFIG.enemy[e.type].hh : e.y, z: e.z, score: scoreForKill(e.type, level), ground: !!GROUND[e.type] };
+    const k = { type: e.type, group: e.group || 0, x: e.x, y: GROUND[e.type] ? CONFIG.enemy[e.type].hh : e.y, z: e.z, score: scoreForKill(e.type, level), ground: !!GROUND[e.type] };
     kills.push(k);
     return k;
   }
@@ -192,6 +192,8 @@ export function createEnemies(scene) {
     set onHit(fn) { onHit = fn; },
     /** fn(z) -> distance to the next wall or energy grid ahead of z; flak holds fire near rows. */
     set rowAhead(fn) { rowAhead = fn; },
+    /** fn(group) when a formation member flies past the ship unharmed. */
+    set onEscape(fn) { onEscape = fn; },
 
     /** @param sp {{type:string, band:number, x:number, z:number, pattern:string, phase:number}} with absolute z */
     spawn(sp) {
@@ -204,6 +206,7 @@ export function createEnemies(scene) {
         e.x = e.baseX = sp.x; e.z = sp.z;
         e.y = GROUND[sp.type] ? 0 : bandCenterY(sp.band);
         e.targetY = e.y;
+        e.group = sp.group || 0;
         e.hp = c.hp; e.t = 0; e.phase = sp.phase || 0; e.flash = 0; e.mode = 0; e.held = 0;
         e.fireT = 0.6 + (e.phase % 3) * 0.35;
         e.roll = fract(Math.sin(sp.z * 12.9898 + sp.x * 78.233 + e.phase * 37.719) * 43758.5453);   // stable per spawn, no Math.random
@@ -271,7 +274,7 @@ export function createEnemies(scene) {
             break;
           default: break;
         }
-        if (dz < -25) e.active = false;
+        if (dz < -25) { e.active = false; if (e.group && onEscape) onEscape(e.group); }
       }
 
       for (let i = 0; i < shots.length; i++) {

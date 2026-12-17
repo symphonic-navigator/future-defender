@@ -13,9 +13,9 @@ export function createHud(root = document) {
     chipWeapon: $('chip-weapon'), weaponName: $('weapon-name'), weaponBar: $('weapon-bar'), chipShield: $('chip-shield'), shieldBar: root.querySelector('#chip-shield .bar i'), shieldName: root.querySelector('#chip-shield .name'),
     banner: $('banner'), pause: $('pause'), gameover: $('gameover'), titleUi: $('title-ui'), titleHi: $('title-hi'),
     goScore: $('go-score'), goHi: $('go-hi'), goLevel: $('go-level'), goNew: $('go-new'), goContinue: $('go-continue'),
-    scanlines: $('scanlines'), tint: $('tint'), interlude: $('interlude'),
+    scanlines: $('scanlines'), tint: $('tint'), interlude: $('interlude'), chain: $('chain'), burner: $('burner'),
   };
-  const last = { score: -1, hi: -1, lives: -1, level: -1, band: -1, weapon: '', weaponKept: null, shieldHp: -1, shieldLevel: -1, interlude: undefined };
+  const last = { score: -1, hi: -1, lives: -1, level: -1, band: -1, weapon: '', weaponKept: null, shieldHp: -1, shieldLevel: -1, interlude: undefined, chain: -1, burning: null };
   const maxY = CONFIG.bands * CONFIG.bandHeight;
   let tint = 0;
 
@@ -37,6 +37,13 @@ export function createHud(root = document) {
       }
       if (s.weaponKept !== last.weaponKept) { el.chipWeapon.classList.toggle('kept', !!s.weaponKept); last.weaponKept = s.weaponKept; }
       if (s.weapon !== 'none') el.weaponBar.style.transform = `scaleX(${s.weaponKept ? 1 : Math.max(0, s.weaponRemaining / CONFIG.pickupSeconds).toFixed(3)})`;
+      if (el.chain && s.chain !== last.chain) {
+        el.chain.textContent = s.chain > 0 ? `CHAIN \u00D7${s.chain}  ${'\u25C6'.repeat(s.chain % CONFIG.chainLength)}${'\u25C7'.repeat(CONFIG.chainLength - (s.chain % CONFIG.chainLength))}` : '';
+        el.chain.classList.toggle('on', s.chain > 0);
+        last.chain = s.chain;
+      }
+      const burning = (s.burn ?? 0) > 0.05;
+      if (el.burner && burning !== last.burning) { el.burner.classList.toggle('on', burning); last.burning = burning; }
       if (el.interlude && s.interlude !== last.interlude) {
         el.interlude.textContent = s.interlude ?? '';
         el.interlude.classList.toggle('on', !!s.interlude);

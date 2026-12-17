@@ -20,7 +20,7 @@ function weighted(rng, table) {
 export function createInterlude({ rng, spawn }) {
   const C = CONFIG.interlude;
   const W = CONFIG.corridorHalfWidth;
-  const s = { phase: 'off', t: 0, kills: 0, waveT: 0, level: 0 };
+  const s = { phase: 'off', t: 0, kills: 0, waveT: 0, level: 0, gid: 0 };
 
   function spawnWave(pz) {
     const type = weighted(rng, WAVE_TYPES(s.level));
@@ -29,12 +29,13 @@ export function createInterlude({ rng, spawn }) {
     const pattern = type === 'gunship' ? 'single' : ['line', 'column', 'vee'][Math.floor(rng() * 3)];
     const cx = (rng() * 2 - 1) * (W - 10);
     const z = pz + CONFIG.spawnAhead * 0.85;
+    const group = size > 1 ? -(++s.gid) : 0;   // negative ids never clash with the sectors' formations
     for (let k = 0; k < size; k++) {
       let x = cx, zz = z;
       if (pattern === 'line') x = cx + (k - (size - 1) / 2) * 6;
       else if (pattern === 'column') zz = z + k * 9;
       else if (pattern === 'vee') { const o = k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2); x = cx + o * 5; zz = z + Math.abs(o) * 6; }
-      spawn({ type, band, x: Math.max(-(W - 2), Math.min(W - 2, x)), z: zz, pattern, phase: k });
+      spawn({ type, band, x: Math.max(-(W - 2), Math.min(W - 2, x)), z: zz, pattern, phase: k, group, groupSize: size });
     }
   }
 

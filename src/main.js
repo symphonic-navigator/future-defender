@@ -9,6 +9,7 @@ import { createWorld } from './world.js';
 import { createEnemies } from './enemies.js';
 import { createPickups } from './pickups.js';
 import { createInterlude } from './interlude.js';
+import { createChain } from './chain.js';
 import { createPickupState, rollDrop } from './pickupstate.js';
 import { createFx } from './fx.js';
 import { createQuality } from './quality.js';
@@ -37,7 +38,9 @@ const player = createPlayer(scene);
 const enemies = createEnemies(scene);
 const pickups = createPickups(scene);
 const pickupState = createPickupState();
-const interlude = createInterlude({ rng: () => G.rng(), spawn: (sp) => enemies.spawn(sp) });
+const chain = createChain();
+const spawnEnemy = (sp) => { chain.add(sp.group, sp.groupSize); return enemies.spawn(sp); };
+const interlude = createInterlude({ rng: () => G.rng(), spawn: spawnEnemy });
 const WEAPON_BANNER = { spread: 'SPREAD SHOT', rapid: 'RAPID FIRE' };
 const fx = createFx(scene, renderer, camera);
 const quality = createQuality();
@@ -52,7 +55,10 @@ const G = {
   rng: makeRng(1),
   sinceDrop: 0,
   shieldFlash: 0,
-  jump: false,              // hyperjump out of deep space once the interlude is decided           // seconds the shield bubble still shows after an absorbed hit
+  jump: false,              // hyperjump out of deep space once the interlude is decided
+  cruise: CONFIG.baseSpeed, // forward speed without the afterburner
+  burn: 0,                  // afterburner 0..1
+  burnPoints: 0,            // fractional distance points not yet added           // seconds the shield bubble still shows after an absorbed hit
   stateT: 0,
   attractZ: 0,
   tickCount: 0,
@@ -87,7 +93,7 @@ function startRun(seed = ((Date.now() % 2147483647) ^ Math.floor(Math.random() *
   G.rng = makeRng((seed ^ 0x9e3779b9) >>> 0);
   G.sinceDrop = CONFIG.dropMinGap * 0.5;
   debug.invincible = !!opts.invincible; debug.kills.length = 0; debug.rowHits = 0; debug.structHits = 0;
-  player.reset(); enemies.reset(); pickups.reset(); pickupState.reset(); fx.reset(); G.shieldFlash = 0; G.jump = false; interlude.stop();
+  player.reset(); enemies.reset(); pickups.reset(); pickupState.reset(); fx.reset(); G.shieldFlash = 0; G.jump = false; interlude.stop(); chain.reset(); G.burn = 0; G.burnPoints = 0; G.cruise = rules.speedForLevel(0);
   world.reset(seed, 0, opts);
   cam.x = 0; cam.y = player.position.y * CONFIG.cameraHeightFollow + CONFIG.cameraUp;
   audio.music.setLevel(0); audio.music.start();
@@ -100,7 +106,7 @@ function warp(index) {
   world.reset(G.seed, index, G.opts);
   enemies.reset(); pickups.reset(); interlude.stop(); G.jump = false;
   player.position.z = 0;
-  player.speed = rules.speedForLevel(index);
+  player.speed = G.cruise = rules.speedForLevel(index); G.burn = 0;
 }
 
 function toTitle() {
@@ -137,6 +143,7 @@ function handleKills(kills, allowDrop) {
     const k = kills[i];
     addScore(k.score);
     if (interlude.onKill(k.type) === 'won') bossBeaten();
+    if (chain.kill(k.group) === 'reward') grantReward(`CHAIN \u00D7${chain.count}`);
     const big = k.type === 'gunship' || k.type === 'prize' || k.type === 'boss';
     fx.burst(big ? 'bigExplosion' : 'explosion', k.x, k.y, k.z);
     audio.sfx(big ? 'bigExplosion' : 'explosion');
@@ -149,12 +156,19 @@ function handleKills(kills, allowDrop) {
   }
 }
 
-function collect(kind) {
+/** A guaranteed power-up from a chain or a bonus gate; the banner says where it came from. */
+function grantReward(source) {
+  const kinds = CONFIG.rewardKinds.filter((k) => !(pickupState.weaponKept && (k === 'spread' || k === 'rapid')));
+  const kind = kinds[Math.floor(G.rng() * kinds.length)];
+  collect(kind, `${source} \u00B7 ${PICKUP_BANNERS[kind]}`);
+}
+
+function collect(kind, banner) {
   const p = player.position;
   const effects = pickupState.collect(kind);
   fx.burst('pickup', p.x, p.y, p.z + 4);
   audio.sfx(kind === 'shield' ? 'shield' : 'pickup');
-  if (kind !== 'life') hud.banner(PICKUP_BANNERS[kind] ?? kind.toUpperCase());
+  if (kind !== 'life') hud.banner(banner ?? PICKUP_BANNERS[kind] ?? kind.toUpperCase());
   for (const e of effects) {
     if (e === 'bomb') { fx.burst('bomb', p.x, p.y, p.z); audio.sfx('bomb'); handleKills(enemies.clearVisible(player), false); }
     else if (e === 'life') grantLife();
@@ -174,6 +188,7 @@ function damage(crash) {
   if (!player.hit()) return;
   fx.burst('bigExplosion', p.x, p.y, p.z); audio.sfx('playerDeath'); hud.hurt();
   pickupState.reset();                        // the new ship comes with a full shield
+  chain.reset();
   enemies.clearVisible(player, 40);          // breathing room, no score
   if (player.lives <= 0) gameOver();
 }
@@ -216,12 +231,13 @@ function interludeStatus() {
 enemies.onHit = (x, y, z) => { fx.burst('spark', x, y, z); audio.sfx('hit'); };
 enemies.onBurst = () => { fx.shake(0.3); audio.sfx('explosion'); };
 enemies.rowAhead = (z) => world.nextRowDistance(z);
+enemies.onEscape = (group) => chain.lost(group);
 world.onGate = (sec) => {
   if (G.state !== 'play') return;
   if (sec.biome === 'space') { pickupState.dropWeapon(); interlude.start(sec.level); }
   else if (interlude.phase !== 'off') {
     // out of the hyperjump: back to sector speed at once, before the first wall
-    interlude.stop(); G.jump = false; player.speed = rules.speedForLevel(sec.level);
+    interlude.stop(); G.jump = false; player.speed = G.cruise = rules.speedForLevel(sec.level);
   }
   const p = player.position;
   fx.burst('gate', p.x, p.y, p.z + 20); audio.sfx('shield'); hud.banner(BIOME_BANNERS[sec.biome] ?? '');
@@ -236,7 +252,17 @@ function tick(dt, inp) {
   G.tickCount++; G.sinceDrop += dt;
 
   const target = rules.speedForLevel(world.level) * (G.jump ? CONFIG.interlude.jumpFactor : 1);
-  player.speed += (target - player.speed) * Math.min(1, dt * (G.jump ? 1.5 : 0.8));
+  G.cruise += (target - G.cruise) * Math.min(1, dt * (G.jump ? 1.5 : 0.8));
+  // afterburner: lights in 0.1 s, takes 0.3 s to wind down; strafing stays as it is
+  const AB = CONFIG.afterburner;
+  const burning = inp.boost && !G.jump;
+  G.burn = burning ? Math.min(1, G.burn + dt / AB.rampUp) : Math.max(0, G.burn - dt / AB.rampDown);
+  player.speed = G.cruise * (1 + (AB.factor - 1) * G.burn);
+  if (G.burn > 0 && !G.jump) {
+    G.burnPoints += (player.speed - G.cruise) * dt * AB.pointsPerUnit;
+    const whole = Math.floor(G.burnPoints);
+    if (whole > 0) { G.burnPoints -= whole; addScore(whole); }
+  }
   if (interlude.phase !== 'off') { const ev = interlude.tick(dt, p.z); if (ev) interludeEvent(ev); }
   player.fireRate = CONFIG.fireRate * (pickupState.weapon === 'rapid' ? CONFIG.rapidFactor : 1);
   player.shotPattern = pickupState.weapon === 'spread' ? 'spread' : 'single';
@@ -244,13 +270,14 @@ function tick(dt, inp) {
 
   world.update(dt, p.z);
   const spawns = world.pendingSpawns(p.z);
-  for (let i = 0; i < spawns.length; i++) enemies.spawn(spawns[i]);
+  for (let i = 0; i < spawns.length; i++) spawnEnemy(spawns[i]);
   enemies.update(dt, player, world.level);
 
   const shots = player.shots();
   world.blockShots(shots, onShotBlocked);
   handleKills(enemies.resolveShots(shots), true);
 
+  if (world.bonusGate(player)) grantReward('BONUS GATE');
   const got = pickups.update(dt, player);
   for (let i = 0; i < got.length; i++) collect(got[i]);
 
@@ -269,6 +296,7 @@ function tick(dt, inp) {
   if (G.tickCount % 2 === 0) {
     for (let i = 0; i < shots.length; i++) { const s = shots[i]; if (s.active) fx.trail(s.x, s.y, s.z - 2, 4); }
     fx.exhaust(p.x, p.y, p.z, player.speed);
+    if (G.burn > 0.3) fx.exhaust(p.x, p.y, p.z, player.speed);   // the afterburner flame
   }
   if (G.tickCount % 3 === 0) fx.ambient(p.x, 0, p.z, 1, AMBIENT[world.biome] ?? 4);
 
@@ -348,7 +376,7 @@ function render(dt) {
     hud.update({
       score: G.score, highScore: Math.max(G.highScore, G.score), lives: player.lives, level: world.level, band: player.band,
       y: player.position.y, weapon: pickupState.weapon, weaponRemaining: pickupState.weaponRemaining, weaponKept: pickupState.weaponKept,
-      interlude: interludeStatus(), shieldHp: pickupState.shieldHp, shieldLevel: pickupState.shieldLevel,
+      interlude: interludeStatus(), chain: chain.count, burn: G.burn, shieldHp: pickupState.shieldHp, shieldLevel: pickupState.shieldLevel,
     });
   }
 
@@ -431,7 +459,8 @@ const FD = {
   get highScore() { return G.highScore; },
   setState, startRun, toTitle, warp, step, frame, collect, corridorOnScreen,
   crtActive: () => title.crtActive(),
-  interlude,
+  interlude, chain,
+  get burn() { return G.burn; },
   get jumping() { return G.jump; },
   spawn: (type, dz, band, x) => enemies.spawn({ type, band, x, z: player.position.z + dz, pattern: 'single', phase: 0 }),
   dropPickup: (kind, dz, x, y) => pickups.drop(kind, x, y, player.position.z + dz),

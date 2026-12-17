@@ -18,6 +18,7 @@ New content is built in this style; it is not to be made more elaborate.
 |--------|----------|---------|
 | Move | WASD or arrow keys | Left stick or D-pad |
 | Fire | Space (hold) | A / right trigger (hold) |
+| Afterburner | Tab (hold) | B or X (hold) |
 | Pause | Esc or P | Start |
 | Mute | M | — |
 
@@ -40,6 +41,11 @@ Keyboard and gamepad work at the same time. There are no touch controls.
   20 enemies within 30 seconds to call the **boss**; the HUD counts kills and time. Too few kills and no boss: the
   banner tells you how close you were. Beat the boss within 45 seconds and you keep **Spread** or **Rapid** until you
   lose a ship or reach the next interlude. Either way, a hyperjump takes you back to the sectors.
+- **Afterburner** (hold): 2.2x forward speed within 0.1 s, but strafing stays as fast as before, so the walls come
+  at you much faster. Letting go takes about 0.3 s to slow down. Every unit flown on top of normal speed scores a point.
+- **Chains**: wipe out a whole formation and the chain grows; let one member slip past or lose a ship and it breaks.
+  Every third formation in a row earns a power-up. The chain is shown under the score.
+- **Bonus gates**: now and then the upper gap of a two-gap wall blinks white. Fly through it for a random power-up.
 - Pickups drop from kills now and then: **Spread**, **Rapid**, **Shield** (refills it at once), **Smart Bomb**.
 - The track generator never parks a building or ground target behind a gap with no way past it, with extra reaction
   time behind walls, which hide what stands behind them. This holds across section seams too.

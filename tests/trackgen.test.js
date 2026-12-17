@@ -151,3 +151,24 @@ test('escapeSeconds: a tower straight behind a narrow low gap needs time, a shor
   assert.ok(escapeSeconds(tower, { band: 3, x: 0, width: 13 }) < escapeSeconds(tower, gap));
   assert.ok(H > 0);
 });
+
+test('bonus gates: only on two-gap walls, never in the deck band, never both gaps, and rare', () => {
+  let walls = 0, bonus = 0;
+  all((s) => {
+    for (const r of s.rows) {
+      if (r.type === 'wall') walls++;
+      const b = r.gaps.filter((g) => g.bonus);
+      if (!b.length) continue;
+      bonus++;
+      assert.equal(r.type, 'wall'); assert.equal(r.gaps.length, 2); assert.equal(b.length, 1);
+      assert.ok(b[0].band >= 1); assert.ok(b[0].band >= r.gaps.find((g) => !g.bonus).band, 'the upper of the two');
+    }
+  });
+  assert.ok(bonus > 0, 'they do appear'); assert.ok(bonus / walls < 0.15, `rare: ${bonus}/${walls}`);
+});
+test('air formations carry a group id and size; singles and ground spawns do not', () => all((s) => {
+  for (const sp of s.spawns) {
+    if (sp.band === 0 || sp.type === 'gunship') assert.ok(!sp.group);
+    else { assert.ok(sp.group > 0); assert.equal(s.spawns.filter((o) => o.group === sp.group).length, sp.groupSize); }
+  }
+}));

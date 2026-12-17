@@ -62,6 +62,12 @@
   #interlude { position: absolute; top: 15vh; left: 0; right: 0; text-align: center; font-size: clamp(13px, 1.6vw, 22px); font-style: italic;
     color: #fff; text-shadow: 0 0 8px var(--band3), 0 0 2px #000, 0 0 14px var(--band3); letter-spacing: .08em; opacity: 0; transition: opacity .2s; }
   #interlude.on { opacity: 1; }
+  #chain { position: absolute; top: clamp(70px, 12vh, 120px); left: 2.4vw; font-size: clamp(12px, 1.4vw, 19px); font-style: italic;
+    color: #ffd23c; text-shadow: 0 0 8px currentColor; opacity: 0; transition: opacity .2s; }
+  #chain.on { opacity: 1; }
+  #burner { position: absolute; bottom: 17vh; left: 0; right: 0; text-align: center; font-size: clamp(12px, 1.4vw, 19px); font-style: italic;
+    color: #ff9a3c; text-shadow: 0 0 10px #ff5a1c; letter-spacing: .2em; opacity: 0; transition: opacity .08s; }
+  #burner.on { opacity: 1; }
   #chip-weapon.kept .bar i { animation: kept 1.2s ease-in-out infinite; }
   @keyframes kept { 50% { opacity: .55; } }
   #chip-shield.empty { color: #ff1a6e; animation: shield-empty .5s steps(2) infinite; }
@@ -123,6 +129,8 @@
   </div>
   <div id="banner"></div>
   <div id="interlude"></div>
+  <div id="chain"></div>
+  <div id="burner">AFTERBURNER</div>
 </div>
 
 <div id="title-ui" class="layer overlay">
