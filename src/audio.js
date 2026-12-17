@@ -48,9 +48,21 @@ const MOODS = {
       { root: 26, chord: [50, 57, 60, 64] },   // Dm9
       { root: 28, chord: [52, 57, 59, 64] },   // Esus
     ],
-    bass: [0, -1, -1, -1, -1, -1, -1, -1, 7, -1, -1, -1, -1, -1, -1, -1],
+    bass: [0, -1, 12, 0, -1, 12, 7, -1, 0, -1, 12, 0, -1, 12, 7, 12],
     arp: [0, 2, 3, 1, 2, 3, 0, 3, 1, 2, 3, 2, 0, 1, 3, 2],
-    tempo: 0.82, arpUp: 24, arpWave: 'triangle', kick: [0], snare: [], crash: false, drone: true, hats: [6, 14], soft: true,
+    tempo: 1.06, arpUp: 24, arpWave: 'triangle', kick: [0, 6, 8, 14], snare: [4, 12], crash: false, drone: true, hats: [2, 6, 10, 14], soft: true,
+  },
+  // hyperspace: each bar a whole step higher, a fast saw arpeggio and a riser: the never-ending climb
+  jump: {
+    bars: [
+      { root: 33, chord: [57, 60, 64, 69] },   // Am
+      { root: 35, chord: [59, 62, 66, 71] },   // Bm
+      { root: 37, chord: [61, 64, 68, 73] },   // C#m
+      { root: 39, chord: [63, 66, 70, 75] },   // D#m
+    ],
+    bass: [0, 12, 0, 12, 0, 12, 0, 12, 0, 12, 0, 12, 0, 12, 0, 12],
+    arp: [0, 1, 2, 3, 1, 2, 3, 0, 2, 3, 0, 1, 3, 0, 1, 2],
+    tempo: 1.4, arpUp: 24, arpWave: 'sawtooth', kick: [0, 4, 8, 12], snare: [], crash: true, drone: true, hats: [1, 3, 5, 7, 9, 11, 13, 15], riser: true,
   },
   // title: a martial, Origin-style fanfare in D minor. Timpani, snare rolls, brass stabs and a lead line.
   title: {
@@ -69,7 +81,7 @@ const MOODS = {
       [76, -1, -1, -1, -1, -1, 72, -1, 76, -1, 79, -1, 81, -1, -1, -1],
     ],
     stabs: [0, 6, 8],
-    tempo: 0.86, arpUp: 0, arpWave: 'square', kick: [], timpani: [0, 8], snare: [4, 12], roll: [13, 14, 15], crash: true, drone: false, hats: [],
+    tempo: 1.14, arpUp: 0, arpWave: 'square', kick: [], timpani: [0, 8], snare: [4, 10, 12], roll: [13, 14, 15], crash: true, drone: false, hats: [2, 6, 10, 14],
   },
 };
 
@@ -161,7 +173,7 @@ export function createAudio() {
       const barIdx = Math.floor(step / 16) % M.bars.length;
       if (M.arp) {
         const n = bar.chord[M.arp[s] % bar.chord.length] + M.arpUp;
-        tone(M.arpWave, NOTE(n), NOTE(n), stepDur * (M.soft ? 2.2 : 0.8), M.arpWave === 'square' ? 0.045 : (M.soft ? 0.05 : 0.035), when, musicBus);
+        tone(M.arpWave, NOTE(n), NOTE(n), stepDur * (M.soft ? 1.3 : 0.8), M.arpWave === 'square' ? 0.045 : (M.soft ? 0.05 : 0.035), when, musicBus);
       }
       if (M.lead && M.lead[barIdx][s] >= 0) {
         const n = M.lead[barIdx][s];
@@ -180,6 +192,7 @@ export function createAudio() {
       if (M.snare.includes(s)) noise(0.14, M.crash ? 0.34 : 0.28, 5000, 1200, when, musicBus, 'bandpass');  // snare
       if (M.hats ? M.hats.includes(s) : s % 2 === 0) noise(0.03, 0.08, 9000, 7000, when, musicBus, 'highpass');   // hat
       if (M.crash && s === 0) noise(0.9, 0.16, 12000, 4000, when, musicBus, 'highpass');       // crash
+      if (M.riser && s === 0) noise(stepDur * 16, 0.07, 400, 9000, when, musicBus, 'bandpass');  // a whoosh that climbs the whole bar
       nextStep += stepDur;
       step++;
     }
@@ -218,7 +231,7 @@ export function createAudio() {
       stop() { playing = false; },
       /** Tempo rises with the level, capped. */
       setLevel(level) { tempo = Math.min(164, 112 + Math.max(0, level) * 2.6); },
-      /** 'normal' | 'storm' | 'boss' | 'space' | 'title'. Switches on the next beat. */
+      /** 'normal' | 'storm' | 'boss' | 'space' | 'jump' | 'title'. Switches on the next beat. */
       setMood(name) { wantMood = MOODS[name] ?? MOODS.normal; },
       get mood() { return Object.keys(MOODS).find((k) => MOODS[k] === wantMood); },
       /** Quieter, e.g. on the title screen. */

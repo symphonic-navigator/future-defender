@@ -424,7 +424,7 @@ function tick(dt, inp) {
   if (interlude.phase !== 'off') { const ev = interlude.tick(dt, p.z); if (ev) interludeEvent(ev); }
   tickWeather(dt);
   // music follows the drama: storms darken it, the boss turns it phrygian and fast
-  const mood = interlude.phase === 'boss' ? 'boss' : world.biome === 'space' ? 'space' : (G.wx.phase === 'warn' || G.wx.phase === 'in' || G.wx.phase === 'hold') ? 'storm' : 'normal';
+  const mood = G.jump ? 'jump' : interlude.phase === 'boss' ? 'boss' : world.biome === 'space' ? 'space' : (G.wx.phase === 'warn' || G.wx.phase === 'in' || G.wx.phase === 'hold') ? 'storm' : 'normal';
   if (mood !== G.mood) { G.mood = mood; audio.music.setMood(mood); }
   player.fireRate = CONFIG.fireRate * (pickupState.weapon === 'rapid' ? CONFIG.rapidFactor : 1);
   player.shotPattern = pickupState.weapon === 'spread' ? 'spread' : 'single';

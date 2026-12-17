@@ -395,14 +395,15 @@ try {
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
     guard = 0; while (__fd.interlude.phase === 'boss' && guard++ < 400) { const b = __fd.enemies.boss(); if (b) __fd.player.teleport(b.x, b.y); __fd.step(0.05); }
     window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' }));
-    const won = { phase: __fd.interlude.phase, weapon: __fd.pickupState.weapon, kept: __fd.pickupState.weaponKept, jump: __fd.jumping };
+    __fd.step(0.05);
+    const won = { phase: __fd.interlude.phase, weapon: __fd.pickupState.weapon, kept: __fd.pickupState.weaponKept, jump: __fd.jumping, music: __fd.audio.music.mood };
     guard = 0; while (__fd.world.biome === 'space' && guard++ < 4000) __fd.step(0.05);
     const out = { biome: __fd.world.biome, phase: __fd.interlude.phase, speed: __fd.player.speed, normal: __fd.rules.speedForLevel(__fd.world.level), kept: __fd.pickupState.weaponKept };
     __fd.frame(16);
     return { entered, waves, bossSeen, won, out };
   }).catch((e) => String(e));
   check('flying into deep space starts the interlude and sends waves', k && k.entered && k.entered.biome === 'space' && k.entered.phase === 'waves' && k.entered.music === 'space' && k.waves > 0, JSON.stringify(k).slice(0, 300));
-  check('enough kills call the boss; beating it keeps a weapon and jumps out', k && k.bossSeen && k.won.phase === 'over' && k.won.kept && k.won.weapon !== 'none' && k.won.jump, JSON.stringify(k?.won));
+  check('enough kills call the boss; beating it keeps a weapon and jumps out', k && k.bossSeen && k.won.phase === 'over' && k.won.kept && k.won.weapon !== 'none' && k.won.jump && k.won.music === 'jump', JSON.stringify(k?.won));
   check('the jump ends at the next sector at normal speed, weapon still kept', k && k.out.biome === 'urban' && k.out.phase === 'off' && Math.abs(k.out.speed - k.out.normal) < 1e-6 && k.out.kept, JSON.stringify(k?.out));
   k = await fd(page, () => {
     __fd.startRun(7, { invincible: true }); __fd.step(0.2); __fd.interlude.start(9);
