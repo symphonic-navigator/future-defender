@@ -266,7 +266,7 @@ try {
   await until(() => __fd.state === 'pause');
   await settle();
   await page.keyboard.press('Escape');
-  check('pause pressed again goes to the main menu', await until(() => __fd.state === 'title'));
+  check('pause pressed again goes to the main menu, with the title theme', await until(() => __fd.state === 'title' && __fd.audio.music.mood === 'title'));
   await fd(page, () => __fd.startRun(1, { empty: true }));
   await fd(page, (H) => { __fd.manual = true; __fd.startRun(1, { empty: true }); __fd.player.lives = 1; __fd.pickupState.absorbHit(true); __fd.player.teleport(0, 2.5 * H); __fd.spawn('drone', 6, 2, 0); __fd.step(0.5); __fd.frame(16); }, H);
   check('losing the last life ends the game', await fd(page, () => __fd.state) === 'gameover');
@@ -384,7 +384,7 @@ try {
     // fly from the last ocean section into deep space for real, so the gate starts the interlude
     __fd.warp(8);
     let guard = 0; while (__fd.world.biome !== 'space' && guard++ < 4000) __fd.step(0.05);
-    const entered = { biome: __fd.world.biome, phase: __fd.interlude.phase };
+    const entered = { biome: __fd.world.biome, phase: __fd.interlude.phase, music: (__fd.step(0.05), __fd.audio.music.mood) };
     __fd.step(5);
     const waves = __fd.enemies.activeCount();
     for (let i = 0; i < __fd.interlude.goal; i++) __fd.interlude.onKill('drone');
@@ -401,7 +401,7 @@ try {
     __fd.frame(16);
     return { entered, waves, bossSeen, won, out };
   }).catch((e) => String(e));
-  check('flying into deep space starts the interlude and sends waves', k && k.entered && k.entered.biome === 'space' && k.entered.phase === 'waves' && k.waves > 0, JSON.stringify(k).slice(0, 300));
+  check('flying into deep space starts the interlude and sends waves', k && k.entered && k.entered.biome === 'space' && k.entered.phase === 'waves' && k.entered.music === 'space' && k.waves > 0, JSON.stringify(k).slice(0, 300));
   check('enough kills call the boss; beating it keeps a weapon and jumps out', k && k.bossSeen && k.won.phase === 'over' && k.won.kept && k.won.weapon !== 'none' && k.won.jump, JSON.stringify(k?.won));
   check('the jump ends at the next sector at normal speed, weapon still kept', k && k.out.biome === 'urban' && k.out.phase === 'off' && Math.abs(k.out.speed - k.out.normal) < 1e-6 && k.out.kept, JSON.stringify(k?.out));
   k = await fd(page, () => {

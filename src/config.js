@@ -119,7 +119,7 @@ export const CONFIG = deepFreeze({
     warnSeconds: 2.5,       // banner first, then it rolls in
     rampSeconds: 2.5,
     holdSeconds: 11,
-    near: 18, far: 135,     // fog distances at full strength (walls, grids and enemy fire still shine through)
+    near: 6, far: 82,       // fog distances at full strength (walls, grids and enemy fire still shine through)
     urban: { name: 'FOG BANK', color: 0x4a4466 },
     desert: { name: 'SANDSTORM', color: 0xb07a3c },
     sea: { name: 'TYPHOON', color: 0x1e2c3c },

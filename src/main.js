@@ -90,7 +90,7 @@ function setState(s) {
   hud.showTitle(s === 'title', G.highScore);
   if (s !== 'gameover') hud.showGameOver(null);
   if (s === 'play') { audio.music.setVolume(0.42); audio.music.resume(); }
-  else if (s === 'title') { audio.music.setLevel(-4); audio.music.setVolume(0.26); audio.music.resume(); }
+  else if (s === 'title') { G.mood = 'title'; audio.music.setMood('title'); audio.music.setLevel(-4); audio.music.setVolume(0.26); audio.music.resume(); }
   else audio.music.stop();
   acc = 0;
 }
@@ -424,7 +424,7 @@ function tick(dt, inp) {
   if (interlude.phase !== 'off') { const ev = interlude.tick(dt, p.z); if (ev) interludeEvent(ev); }
   tickWeather(dt);
   // music follows the drama: storms darken it, the boss turns it phrygian and fast
-  const mood = interlude.phase === 'boss' ? 'boss' : (G.wx.phase === 'warn' || G.wx.phase === 'in' || G.wx.phase === 'hold') ? 'storm' : 'normal';
+  const mood = interlude.phase === 'boss' ? 'boss' : world.biome === 'space' ? 'space' : (G.wx.phase === 'warn' || G.wx.phase === 'in' || G.wx.phase === 'hold') ? 'storm' : 'normal';
   if (mood !== G.mood) { G.mood = mood; audio.music.setMood(mood); }
   player.fireRate = CONFIG.fireRate * (pickupState.weapon === 'rapid' ? CONFIG.rapidFactor : 1);
   player.shotPattern = pickupState.weapon === 'spread' ? 'spread' : 'single';
