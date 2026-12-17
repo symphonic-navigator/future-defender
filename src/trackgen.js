@@ -271,14 +271,23 @@ function buildSpawns(rng, index, kind, level, rows, structures, length, v, near)
 
 /**
  * @param tail rows of the previous section (see tailOf), so nothing unfair straddles the seam
- * @returns {{index:number,level:number,kind:'open'|'fortress',biome:'urban'|'desert'|'sea',length:number,gate:boolean,rows:object[],structures:object[],spawns:object[]}}
+ * @returns {{index:number,level:number,kind:'open'|'fortress'|'space',biome:'urban'|'desert'|'sea'|'space',length:number,gate:boolean,rows:object[],structures:object[],spawns:object[]}}
  */
+/** Sections per round: three per sector, then one deep-space interlude. */
+export const ROUND = BIOMES.length * CONFIG.sectionsPerBiome + 1;
+export const isSpace = (index) => index % ROUND === ROUND - 1;
+
 export function generateSection(index, rng, tail = []) {
   const level = index;
-  const kind = index % 2 === 0 ? 'open' : 'fortress';
-  const biome = BIOMES[Math.floor(index / CONFIG.sectionsPerBiome) % BIOMES.length];
-  const gate = index > 0 && index % CONFIG.sectionsPerBiome === 0;
   const v = speedForLevel(level);
+  const c = index % ROUND;
+  if (isSpace(index)) {
+    // open space: nothing built, nothing scripted. The interlude in main.js runs the fight.
+    return { index, level, kind: 'space', biome: 'space', length: CONFIG.interlude.seconds * v, gate: true, rows: [], structures: [], spawns: [] };
+  }
+  const kind = index % 2 === 0 ? 'open' : 'fortress';
+  const biome = BIOMES[Math.floor(c / CONFIG.sectionsPerBiome)];
+  const gate = index > 0 && c % CONFIG.sectionsPerBiome === 0;
   const length = CONFIG.sectionSeconds * v;
 
   let rows = buildRows(rng, kind, level, length, v);

@@ -16,9 +16,20 @@ test('kinds alternate and biomes rotate every 3 sections', () => {
   assert.deepEqual(s.map((x) => x.gate), [false, false, false, true, false, false, true, false, false]);
   assert.deepEqual(s.map((x) => x.level), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
 });
-test('section length is sectionSeconds at section speed', () => all((s) => {
-  assert.ok(Math.abs(s.length - CONFIG.sectionSeconds * speedForLevel(s.level)) < 1e-6);
+test('section length is sectionSeconds at section speed (interlude: interlude.seconds)', () => all((s) => {
+  const secs = s.kind === 'space' ? CONFIG.interlude.seconds : CONFIG.sectionSeconds;
+  assert.ok(Math.abs(s.length - secs * speedForLevel(s.level)) < 1e-6);
 }));
+test('every round is three sectors of three sections, then one empty deep-space interlude', () => {
+  const rng = makeRng(1); let tail = [];
+  const s = Array.from({ length: 21 }, (_, i) => { const x = generateSection(i, rng, tail); tail = tailOf(x); return x; });
+  assert.deepEqual(s.map((x) => x.biome).slice(0, 11), ['urban', 'urban', 'urban', 'desert', 'desert', 'desert', 'sea', 'sea', 'sea', 'space', 'urban']);
+  for (const x of s.filter((y) => y.kind === 'space')) {
+    assert.equal(x.gate, true); assert.equal(x.rows.length + x.structures.length + x.spawns.length, 0);
+  }
+  assert.deepEqual(s.filter((x) => x.kind === 'space').map((x) => x.index), [9, 19]);
+  assert.equal(s[10].gate, true, 'leaving space is a gate too');
+});
 test('every row has at least one gap, inside the corridor', () => all((s) => {
   for (const r of s.rows) {
     assert.ok(r.gaps.length >= 1);
@@ -40,6 +51,7 @@ test('each gap is reachable from the previous gap at section speed', () => all((
   }
 }));
 test('every band is blocked at least once per section', () => all((s) => {
+  if (s.kind === 'space') return;
   const blocked = new Set(s.rows.flatMap((r) => r.blockedBands));
   assert.deepEqual([...blocked].sort(), [0, 1, 2, 3]);
 }));

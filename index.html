@@ -59,6 +59,11 @@
   .chip .bar { height: 6px; margin-top: 5px; border: 1px solid currentColor; }
   .chip .bar i { display: block; height: 100%; width: 100%; background: currentColor; box-shadow: 0 0 10px currentColor; transform-origin: left; }
   #chip-weapon { color: var(--band2); } #chip-shield { color: var(--band1); }
+  #interlude { position: absolute; top: 15vh; left: 0; right: 0; text-align: center; font-size: clamp(13px, 1.6vw, 22px); font-style: italic;
+    color: #fff; text-shadow: 0 0 8px var(--band3), 0 0 2px #000, 0 0 14px var(--band3); letter-spacing: .08em; opacity: 0; transition: opacity .2s; }
+  #interlude.on { opacity: 1; }
+  #chip-weapon.kept .bar i { animation: kept 1.2s ease-in-out infinite; }
+  @keyframes kept { 50% { opacity: .55; } }
   #chip-shield.empty { color: #ff1a6e; animation: shield-empty .5s steps(2) infinite; }
   @keyframes shield-empty { 50% { opacity: .45; } }
 
@@ -117,6 +122,7 @@
     <div class="chip" id="chip-shield"><div class="name">SHIELD</div><div class="bar"><i></i></div></div>
   </div>
   <div id="banner"></div>
+  <div id="interlude"></div>
 </div>
 
 <div id="title-ui" class="layer overlay">

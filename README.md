@@ -7,6 +7,11 @@ The ship flies forward on its own. You only strafe left/right and up/down, and t
 movement. The world is built in **four altitude bands**; shots fly straight ahead at the height they were
 fired from, so altitude is both aiming and dodging. No band is ever safe for long.
 
+## Visual style
+
+The look is settled: flat-shaded low-poly shapes, neon band colours, bloom, scanlines and the striped synthwave sun.
+New content is built in this style; it is not to be made more elaborate.
+
 ## Controls
 
 | Action | Keyboard | Gamepad |
@@ -31,6 +36,10 @@ Keyboard and gamepad work at the same time. There are no touch controls.
 - Ground targets are worth more than air targets and can only be hit from the lowest band.
 - Extra ships at 20,000 points, then at gaps growing by 1.6x, plus a rare 1-UP from a prize target hidden
   behind a wall. Five ships at most.
+- After every round of Metro, Wasteland and Ocean comes a **deep-space interlude**: no walls, just waves. Destroy
+  20 enemies within 30 seconds to call the **boss**; the HUD counts kills and time. Too few kills and no boss: the
+  banner tells you how close you were. Beat the boss within 45 seconds and you keep **Spread** or **Rapid** until you
+  lose a ship or reach the next interlude. Either way, a hyperjump takes you back to the sectors.
 - Pickups drop from kills now and then: **Spread**, **Rapid**, **Shield** (refills it at once), **Smart Bomb**.
 - The track generator never parks a building or ground target behind a gap with no way past it, with extra reaction
   time behind walls, which hide what stands behind them. This holds across section seams too.

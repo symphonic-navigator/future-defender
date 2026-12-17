@@ -7,7 +7,7 @@ import { T, part, build, glowMaterial, hazardMaterial, setInstance, HAZARD_ORDER
 
 const W = CONFIG.corridorHalfWidth;
 const H = CONFIG.bandHeight;
-const TYPES = ['drone', 'weaver', 'diver', 'gunship', 'target', 'turret', 'flak', 'prize'];
+const TYPES = ['drone', 'weaver', 'diver', 'gunship', 'target', 'turret', 'flak', 'prize', 'boss'];
 const GROUND = { target: true, turret: true, flak: true, prize: true };
 const SIG = CONFIG.signalColor;
 const fract = (v) => v - Math.floor(v);
@@ -62,6 +62,18 @@ function geometries() {
       part(box(0.45, 2.6, 0.45), 0x8a90a4, 0, T(-0.8, 3.0, -0.8)),
       part(box(0.45, 2.6, 0.45), 0x8a90a4, 0, T(0.8, 3.0, -0.8)),
       part(box(3.2, 0.3, 3.2), SIG, 1, T(0, 2.1, 0)),
+    ]),
+    boss: build([
+      part(box(14, 3.6, 10), darkSteel, 0),
+      part(box(6, 2.4, 6), steel, 0, T(0, 2.6, -1)),
+      part(box(4.2, 3.0, 12), steel, 0, T(-8.4, -0.4, 0.5)),
+      part(box(4.2, 3.0, 12), steel, 0, T(8.4, -0.4, 0.5)),
+      part(box(22, 0.4, 3.2), violet, 0.3, T(0, 1.9, -3.5)),
+      part(box(1.4, 1.4, 1.6), SIG, 1, T(-8.4, -0.4, 6.6)),
+      part(box(1.4, 1.4, 1.6), SIG, 1, T(8.4, -0.4, 6.6)),
+      part(box(3.6, 1.2, 0.5), SIG, 1, T(0, 0, 5.2)),
+      part(box(4.0, 0.8, 0.4), 0x38e0c8, 0.8, T(0, 2.9, 2.1)),
+      part(new THREE.OctahedronGeometry(1.3), gold, 0.6, T(0, 4.6, -1)),
     ]),
     prize: build([
       part(box(6.4, 0.6, 6.4), darkSteel, 0, T(0, 0.3, 0)),
@@ -132,7 +144,7 @@ export function createEnemies(scene) {
     return b;
   }
 
-  function fireAt(e, fromY, player) {
+  function fireAt(e, fromY, player, skew = 0) {
     const p = player.position;
     for (let i = 0; i < shots.length; i++) {
       const s = shots[i];
@@ -142,6 +154,7 @@ export function createEnemies(scene) {
       s.active = true; s.x = e.x; s.y = fromY; s.z = e.z; s.t = 0;
       s.vx = dx / time; s.vy = dy / time;
       s.vz = (p.z + player.speed * time - e.z) / time;   // meet the ship where it will be
+      s.vx += skew * Math.abs(s.vz - player.speed);        // fans: the boss fires to both sides of the aim
       if (onShot) onShot(e.x, fromY, e.z);
       return;
     }
@@ -239,6 +252,17 @@ export function createEnemies(scene) {
               if (e.held > c.holdSeconds) e.mode = 2;
             } else e.z -= 34 * dt;
             break;
+          case 'boss':
+            if (e.mode === 0) { e.z -= 30 * dt; if (dz <= c.holdDistance) { e.mode = 1; e.held = 0; } }
+            else if (e.mode === 1) {
+              e.z = p.z + c.holdDistance; e.held += dt;
+              const d = p.x - e.x; e.x += Math.sign(d) * Math.min(Math.abs(d), c.moveSpeed * dt);
+              if (e.held % c.bandEvery < dt) e.targetY = bandCenterY(1 + Math.floor(fract(e.roll * 7 + e.held) * 3));
+              const dy = e.targetY - e.y; e.y += Math.sign(dy) * Math.min(Math.abs(dy), 8 * dt);
+              e.fireT -= dt;
+              if (e.fireT <= 0) { e.fireT = c.fireEvery * rate; for (const k of [-1, 0, 1]) fireAt(e, e.y - 1, player, k * c.fanAngle); }
+            } else { e.z += 70 * dt; if (dz > CONFIG.spawnAhead + 120) e.active = false; }   // escaping
+            break;
           case 'turret':
             if (dz > c.minRange && dz < c.maxRange) { e.fireT -= dt; if (e.fireT <= 0) { e.fireT = c.fireEvery * rate; fireAt(e, 3.8, player); } }
             break;
@@ -312,7 +336,7 @@ export function createEnemies(scene) {
       const p = player.position;
       for (let i = 0; i < pool.length; i++) {
         const e = pool[i];
-        if (!e.active) continue;
+        if (!e.active || e.type === 'boss') continue;   // no bomb or shield burst one-shots the boss
         const dz = e.z - p.z;
         const inRange = radius === Infinity ? dz > -10 && dz < CONFIG.spawnAhead : Math.hypot(e.x - p.x, e.y - p.y, dz) < radius;
         if (inRange) kill(e);
@@ -323,6 +347,10 @@ export function createEnemies(scene) {
     },
 
     activeCount() { let n = 0; for (const e of pool) if (e.active) n++; return n; },
+    /** The boss, if one is flying. */
+    boss() { for (const e of pool) if (e.active && e.type === 'boss') return e; return null; },
+    /** Send the boss away (the interlude clock ran out). */
+    bossEscape() { const b = api.boss(); if (b) b.mode = 2; },
 
     reset() {
       for (const e of pool) e.active = false;
@@ -345,7 +373,9 @@ export function createEnemies(scene) {
         else if (e.type === 'weaver') { ry = time * 4; rz = Math.cos(e.t * CONFIG.enemy.weaver.weaveFreq + e.phase * 0.9) * 0.35; }
         else if (e.type === 'diver') rx = (e.targetY - e.y) * -0.04;
         else if (e.type === 'prize') ry = time * 0.8;
-        setInstance(m, n, e.x, e.y, origin - e.z, 1, 1, 1, rx, ry, rz);
+        else if (e.type === 'boss') rz = Math.sin(time * 0.9) * 0.08;
+        const sc = e.type === 'boss' ? CONFIG.enemy.boss.scale : 1;
+        setInstance(m, n, e.x, e.y, origin - e.z, sc, sc, sc, rx, ry, rz);
         m.setColorAt(n, e.flash > 0 ? hot : white);
         counts[e.type] = n + 1;
       }

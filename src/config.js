@@ -52,7 +52,7 @@ export const CONFIG = deepFreeze({
   lifeGapFactor: 1.6,
   invulnSeconds: 2,
   scorePerLevel: 0.1,
-  baseScore: { drone: 100, weaver: 150, diver: 200, gunship: 500, target: 300, turret: 400, flak: 450, prize: 1500 },
+  baseScore: { drone: 100, weaver: 150, diver: 200, gunship: 500, target: 300, turret: 400, flak: 450, prize: 1500, boss: 10000 },
 
   // --- weapons and pickups -------------------------------------------------
   fireRate: 6,
@@ -87,11 +87,22 @@ export const CONFIG = deepFreeze({
     turret: { hp: 2, hw: 2.0, hh: 2.0, hd: 2.0, fireEvery: 1.6, minRange: 45, maxRange: 190 },
     flak: { hp: 2, hw: 2.2, hh: 1.6, hd: 2.2, fireEvery: 2.6, minRange: 60, maxRange: 200, fuse: 0.9, radius: 5.5, linger: 0.25, rowClearSeconds: 1.0 },
     prize: { hp: 6, hw: 3.0, hh: 2.4, hd: 3.0 },
+    boss: { hp: 60, hw: 12, hh: 4.2, hd: 8, scale: 1.35, holdDistance: 95, fireEvery: 1.15, fanAngle: 0.16, moveSpeed: 9, bandEvery: 4.5 },
   },
   enemyShotSpeed: 62,
   enemyShotRadius: 0.9,
   spawnAhead: 400,
   gunshipFromLevel: 2,
+
+  // --- deep-space interlude (after every round of the three sectors) -------
+  interlude: {
+    seconds: 80,            // length of the space section at section speed; a hyperjump ends it early
+    waveSeconds: 30,        // time to fight off the waves
+    killGoal: 20,           // kills inside waveSeconds that call the boss
+    waveEvery: 2.0,         // a new wave this often
+    bossSeconds: 45,        // the boss escapes after this long
+    jumpFactor: 4,          // hyperjump speed multiplier once the interlude is over
+  },
 
   // --- pools ---------------------------------------------------------------
   maxShots: 160,
@@ -116,5 +127,6 @@ export const CONFIG = deepFreeze({
     urban: { skyTop: 0x0a0424, skyMid: 0x5a1a7a, horizon: 0xff5aa8, sun: 0xffd36e, ground: 0x0b0d1c, groundLine: 0x3a48ff, fog: 0x3a1458 },
     desert: { skyTop: 0x1a0830, skyMid: 0xb23a4a, horizon: 0xffb25a, sun: 0xfff0a0, ground: 0x7a3a1c, groundLine: 0xffa050, fog: 0x8a3c3a },
     sea: { skyTop: 0x04142e, skyMid: 0x1a5a8c, horizon: 0x6ef0e0, sun: 0xffffff, ground: 0x06284a, groundLine: 0x50e0ff, fog: 0x1a5078 },
+    space: { skyTop: 0x000004, skyMid: 0x06031c, horizon: 0x2a0d5a, sun: 0xb48cff, ground: 0x000000, groundLine: 0x3a2a8a, fog: 0x03020c },
   },
 });

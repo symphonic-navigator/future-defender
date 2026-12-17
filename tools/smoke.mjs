@@ -269,6 +269,41 @@ try {
   await settle();
   await page.keyboard.press('Space');
   check('game over returns to the logo screen, not the boot', await until(() => __fd.state === 'title' && __fd.crtActive() === false));
+  // ---------------------------------------------------------------- deep-space interlude
+  k = await fd(page, () => {
+    __fd.manual = true; __fd.startRun(7, { invincible: true }); __fd.step(0.5);
+    // fly from the last ocean section into deep space for real, so the gate starts the interlude
+    __fd.warp(8);
+    let guard = 0; while (__fd.world.biome !== 'space' && guard++ < 4000) __fd.step(0.05);
+    const entered = { biome: __fd.world.biome, phase: __fd.interlude.phase };
+    __fd.step(5);
+    const waves = __fd.enemies.activeCount();
+    for (let i = 0; i < __fd.CONFIG.interlude.killGoal; i++) __fd.interlude.onKill('drone');
+    __fd.step(3);
+    const boss = __fd.enemies.boss();
+    const bossSeen = !!boss && __fd.interlude.phase === 'boss';
+    if (boss) { boss.hp = 1; __fd.player.teleport(boss.x, boss.y); }
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
+    guard = 0; while (__fd.interlude.phase === 'boss' && guard++ < 400) { const b = __fd.enemies.boss(); if (b) __fd.player.teleport(b.x, b.y); __fd.step(0.05); }
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' }));
+    const won = { phase: __fd.interlude.phase, weapon: __fd.pickupState.weapon, kept: __fd.pickupState.weaponKept, jump: __fd.jumping };
+    guard = 0; while (__fd.world.biome === 'space' && guard++ < 4000) __fd.step(0.05);
+    const out = { biome: __fd.world.biome, phase: __fd.interlude.phase, speed: __fd.player.speed, normal: __fd.rules.speedForLevel(__fd.world.level), kept: __fd.pickupState.weaponKept };
+    __fd.frame(16);
+    return { entered, waves, bossSeen, won, out };
+  }).catch((e) => String(e));
+  check('flying into deep space starts the interlude and sends waves', k && k.entered && k.entered.biome === 'space' && k.entered.phase === 'waves' && k.waves > 0, JSON.stringify(k).slice(0, 300));
+  check('enough kills call the boss; beating it keeps a weapon and jumps out', k && k.bossSeen && k.won.phase === 'over' && k.won.kept && k.won.weapon !== 'none' && k.won.jump, JSON.stringify(k?.won));
+  check('the jump ends at the next sector at normal speed, weapon still kept', k && k.out.biome === 'urban' && k.out.phase === 'off' && Math.abs(k.out.speed - k.out.normal) < 1e-6 && k.out.kept, JSON.stringify(k?.out));
+  k = await fd(page, () => {
+    __fd.startRun(7, { invincible: true }); __fd.step(0.2); __fd.interlude.start(9);
+    for (let i = 0; i < 5; i++) __fd.interlude.onKill('drone');
+    __fd.step(__fd.CONFIG.interlude.waveSeconds + 0.5);
+    return { phase: __fd.interlude.phase, jump: __fd.jumping, banner: document.getElementById('banner').textContent, boss: !!__fd.enemies.boss() };
+  }).catch((e) => String(e));
+  check('too few kills: no boss, and the banner says how close it was', k && k.phase === 'over' && k.jump && !k.boss && /NOT REACHED/.test(k.banner) && /\/ 20/.test(k.banner), JSON.stringify(k));
+  await fd(page, () => { __fd.manual = false; __fd.toTitle(); });
+
   check('no console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 
   // ---------------------------------------------------------------- broken localStorage

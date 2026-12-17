@@ -13,9 +13,9 @@ export function createHud(root = document) {
     chipWeapon: $('chip-weapon'), weaponName: $('weapon-name'), weaponBar: $('weapon-bar'), chipShield: $('chip-shield'), shieldBar: root.querySelector('#chip-shield .bar i'), shieldName: root.querySelector('#chip-shield .name'),
     banner: $('banner'), pause: $('pause'), gameover: $('gameover'), titleUi: $('title-ui'), titleHi: $('title-hi'),
     goScore: $('go-score'), goHi: $('go-hi'), goLevel: $('go-level'), goNew: $('go-new'), goContinue: $('go-continue'),
-    scanlines: $('scanlines'), tint: $('tint'),
+    scanlines: $('scanlines'), tint: $('tint'), interlude: $('interlude'),
   };
-  const last = { score: -1, hi: -1, lives: -1, level: -1, band: -1, weapon: '', shieldHp: -1, shieldLevel: -1 };
+  const last = { score: -1, hi: -1, lives: -1, level: -1, band: -1, weapon: '', weaponKept: null, shieldHp: -1, shieldLevel: -1, interlude: undefined };
   const maxY = CONFIG.bands * CONFIG.bandHeight;
   let tint = 0;
 
@@ -35,7 +35,13 @@ export function createHud(root = document) {
         if (s.weapon !== 'none') el.weaponName.textContent = WEAPON_NAMES[s.weapon] ?? s.weapon.toUpperCase();
         last.weapon = s.weapon;
       }
-      if (s.weapon !== 'none') el.weaponBar.style.transform = `scaleX(${Math.max(0, s.weaponRemaining / CONFIG.pickupSeconds).toFixed(3)})`;
+      if (s.weaponKept !== last.weaponKept) { el.chipWeapon.classList.toggle('kept', !!s.weaponKept); last.weaponKept = s.weaponKept; }
+      if (s.weapon !== 'none') el.weaponBar.style.transform = `scaleX(${s.weaponKept ? 1 : Math.max(0, s.weaponRemaining / CONFIG.pickupSeconds).toFixed(3)})`;
+      if (el.interlude && s.interlude !== last.interlude) {
+        el.interlude.textContent = s.interlude ?? '';
+        el.interlude.classList.toggle('on', !!s.interlude);
+        last.interlude = s.interlude;
+      }
       if (s.shieldHp !== last.shieldHp) {
         el.chipShield.classList.add('on');
         el.chipShield.classList.toggle('empty', s.shieldHp <= 0);

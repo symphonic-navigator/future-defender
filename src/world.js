@@ -12,7 +12,7 @@ const FULL = 2 * W;
 const XV = 80;                 // how far rows extend visually beyond the corridor
 const SLOTS = 3;
 const BOX_CAP = 360, CONE_CAP = 140, FRAME_CAP = 170;
-const BIOME_ID = { urban: 0, desert: 1, sea: 2 };
+const BIOME_ID = { urban: 0, desert: 1, sea: 2, space: 3 };
 const STYLE = { plain: 0, windows: 1, trim: 2, wall: 3, grid: 4, barrier: 5, rock: 6 };
 
 const timeUniform = { value: 0 };
@@ -102,6 +102,15 @@ vec3 biome(float id, vec2 p, vec3 lineCol) {
     vec3 c = mix(vec3(0.36, 0.13, 0.06), vec3(0.78, 0.38, 0.14), r * 0.5 + 0.5);
     c *= 0.85 + 0.3 * hash(floor(p / 2.5));
     c += lineCol * gridLine(p, 40.0, 0.12) * 0.22;
+    return c;
+  }
+  if (id > 2.5) {
+    // deep space: no ground, a far star field drifting below the ship
+    vec2 cell = floor(p / 3.0);
+    float h = hash(cell);
+    vec3 c = vec3(0.004, 0.003, 0.014);
+    c += vec3(0.8, 0.75, 1.0) * step(0.985, h) * (0.4 + 0.6 * hash(cell.yx));
+    c += lineCol * 0.05 * (0.5 + 0.5 * sin(p.y * 0.004 + p.x * 0.002));
     return c;
   }
   float wv = sin(p.x * 0.11 + uTime * 1.3 + sin(p.y * 0.05) * 2.0) * sin(p.y * 0.07 - uTime * 0.9 + sin(p.x * 0.02) * 1.5);
@@ -320,7 +329,7 @@ export function createWorld(scene) {
       }
       const m = Math.min(40, Math.floor(sec.length / 55));
       for (let i = 0; i < m; i++) add(cones, side() * (W + 8 + r() * 100), 0, r() * sec.length, 6 + r() * 5, 14 + r() * 34, 6 + r() * 5, 0xa04a26, STYLE.rock);
-    } else {
+    } else if (sec.biome === 'sea') {
       const n = Math.min(26, Math.floor(sec.length / 85));
       for (let i = 0; i < n; i++) {
         const x = side() * (W + 22 + r() * 140), z = r() * sec.length;

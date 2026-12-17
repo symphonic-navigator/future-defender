@@ -65,3 +65,12 @@ test('rollDrop rate after the gap is about dropChance, with the planned weights'
   assert.ok(Math.abs(n / 40000 - CONFIG.dropChance) < 0.01);
   assert.ok(c.bomb < c.shield && c.shield < c.spread && c.bomb > 0);
 });
+
+test('the boss reward lasts, ignores timed weapon pickups, and goes with the ship or the next interlude', () => {
+  const p = createPickupState(); p.keepWeapon('spread');
+  p.tick(CONFIG.pickupSeconds * 5); assert.equal(p.weapon, 'spread');
+  p.collect('rapid'); assert.equal(p.weapon, 'spread');
+  p.collect('shield'); assert.equal(p.shieldHp, CONFIG.shieldMax, 'other pickups still work');
+  p.dropWeapon(); assert.equal(p.weapon, 'none');
+  p.keepWeapon('rapid'); p.reset(); assert.equal(p.weapon, 'none'); assert.equal(p.weaponKept, false);
+});
