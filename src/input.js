@@ -10,6 +10,8 @@ export function createInput(target = window) {
   const gestureHandlers = [];
   let anyCount = 0;
   let padAny = false;
+  const lostPads = new Set();   // indices unplugged since their last connect: their last state must never stick
+  const padLostHandlers = [];
 
   const gesture = () => { anyCount++; for (const h of gestureHandlers) { try { h(); } catch { /* a refused unlock must not break input */ } } };
   const onKeyDown = (e) => {
@@ -21,12 +23,21 @@ export function createInput(target = window) {
   const clear = () => { keys.clear(); latched.clear(); };
   const onVisibility = () => { if (target.document && target.document.hidden) clear(); };
   const onPointer = () => { gesture(); };
+  const onPadGone = (e) => {
+    const i = e && e.gamepad ? e.gamepad.index : -1;
+    if (i >= 0) lostPads.add(i);
+    padAny = false;
+    for (const h of padLostHandlers) { try { h(); } catch { /* a handler must not break input */ } }
+  };
+  const onPadBack = (e) => { if (e && e.gamepad) lostPads.delete(e.gamepad.index); };
 
   target.addEventListener('keydown', onKeyDown);
   target.addEventListener('keyup', onKeyUp);
   target.addEventListener('blur', clear);
   target.addEventListener('pointerdown', onPointer);
   if (target.document) target.document.addEventListener('visibilitychange', onVisibility);
+  target.addEventListener('gamepaddisconnected', onPadGone);
+  target.addEventListener('gamepadconnected', onPadBack);
 
   function readPad() {
     try {
@@ -36,7 +47,7 @@ export function createInput(target = window) {
       if (!pads) return null;
       for (let i = 0; i < pads.length; i++) {
         const p = pads[i];
-        if (p && p.connected !== false && p.buttons && p.buttons.length) return p;
+        if (p && p.connected !== false && !lostPads.has(p.index) && p.buttons && p.buttons.length) return p;
       }
     } catch { /* blocked by the frame's permissions policy: keyboard only */ }
     return null;
@@ -60,12 +71,16 @@ export function createInput(target = window) {
     anyCount: () => anyCount,
     /** Run `fn` inside real user-gesture handlers (needed to unlock audio). */
     onGesture(fn) { gestureHandlers.push(fn); },
+    /** Run `fn` when a gamepad is unplugged (the game pauses, the stale pad is ignored). */
+    onPadLost(fn) { padLostHandlers.push(fn); },
     dispose() {
       target.removeEventListener('keydown', onKeyDown);
       target.removeEventListener('keyup', onKeyUp);
       target.removeEventListener('blur', clear);
       target.removeEventListener('pointerdown', onPointer);
       if (target.document) target.document.removeEventListener('visibilitychange', onVisibility);
+      target.removeEventListener('gamepaddisconnected', onPadGone);
+      target.removeEventListener('gamepadconnected', onPadBack);
     },
   };
 }

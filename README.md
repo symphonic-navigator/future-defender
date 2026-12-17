@@ -20,13 +20,21 @@ Keyboard and gamepad work at the same time. There are no touch controls.
 
 ## Rules in short
 
-- Three ships. A hit costs one, followed by two seconds of invulnerability. No continues, no progression.
+- Three ships, each with a **regenerating shield** of three points. A hit from an enemy or its fire costs one point;
+  crashing into a wall or a building drains the whole shield. After three seconds without a hit the shield recharges
+  one point every 2.5 s. Only a hit with the shield down costs a ship, followed by two seconds of invulnerability.
+  No continues, no progression.
+- Enemies shoot back from the first level: drones fire once as they close in (more of them the higher the level),
+  weavers fire steadily, gunships join from level 3.
 - Each completed section (about 20 s) raises the level: more enemies, more speed (capped at 2.25x), and
   +10 % score per kill.
 - Ground targets are worth more than air targets and can only be hit from the lowest band.
 - Extra ships at 20,000 points, then at gaps growing by 1.6x, plus a rare 1-UP from a prize target hidden
   behind a wall. Five ships at most.
-- Pickups drop from kills now and then: **Spread**, **Rapid**, **Shield**, **Smart Bomb**.
+- Pickups drop from kills now and then: **Spread**, **Rapid**, **Shield** (refills it at once), **Smart Bomb**.
+- The track generator never parks a building or ground target behind a gap with no way past it, with extra reaction
+  time behind walls, which hide what stands behind them. This holds across section seams too.
+- Pulling the controller mid-flight pauses the game; the unplugged pad's last stick and trigger state is ignored.
 - Three sectors alternate: Metro, Wasteland, Ocean.
 - Everything that can kill you is drawn in one reserved hot-pink signal colour, on top of all effects.
 

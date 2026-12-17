@@ -172,10 +172,17 @@ try {
   await fire(1.0);
   check('rapid triples the fire rate', Math.abs(rapidShots / (await fd(page, () => __fd.debug.shotsFired)) - 3) < 0.6);
   k = await fd(page, (H) => {
-    __fd.startRun(1, { empty: true }); __fd.collect('shield'); __fd.player.teleport(0, 2.5 * H); __fd.spawn('drone', 6, 2, 0); __fd.step(0.4);
-    return { lives: __fd.player.lives, shield: __fd.pickupState.shield };
+    __fd.startRun(1, { empty: true }); __fd.player.teleport(0, 2.5 * H); __fd.spawn('drone', 6, 2, 0); __fd.step(0.4);
+    const afterHit = { lives: __fd.player.lives, hp: __fd.pickupState.shieldHp };
+    __fd.collect('shield');
+    return { ...afterHit, refilled: __fd.pickupState.shieldHp, max: __fd.CONFIG.shieldMax };
   }, H);
-  check('shield absorbs one hit', k.lives === 3 && k.shield === false, JSON.stringify(k));
+  check('the shield absorbs a hit without losing a ship, a pickup refills it', k.lives === 3 && k.hp === k.max - 1 && k.refilled === k.max, JSON.stringify(k));
+  k = await fd(page, (H) => {
+    __fd.startRun(1, { empty: true }); __fd.player.teleport(0, 2.5 * H); __fd.pickupState.absorbHit(true); __fd.spawn('drone', 6, 2, 0); __fd.step(0.4);
+    return { lives: __fd.player.lives };
+  }, H);
+  check('with the shield down a hit costs a ship', k.lives === 2, JSON.stringify(k));
   k = await fd(page, (H) => {
     __fd.startRun(1, { empty: true }); __fd.player.teleport(0, 0.5 * H);
     for (let i = 0; i < 5; i++) __fd.spawn('drone', 150 + i * 10, 2, -20 + i * 10);
@@ -254,7 +261,7 @@ try {
   await settle();
   await page.keyboard.press('Escape');
   check('Esc resumes', await until(() => __fd.state === 'play'));
-  await fd(page, (H) => { __fd.manual = true; __fd.startRun(1, { empty: true }); __fd.player.lives = 1; __fd.player.teleport(0, 2.5 * H); __fd.spawn('drone', 6, 2, 0); __fd.step(0.5); __fd.frame(16); }, H);
+  await fd(page, (H) => { __fd.manual = true; __fd.startRun(1, { empty: true }); __fd.player.lives = 1; __fd.pickupState.absorbHit(true); __fd.player.teleport(0, 2.5 * H); __fd.spawn('drone', 6, 2, 0); __fd.step(0.5); __fd.frame(16); }, H);
   check('losing the last life ends the game', await fd(page, () => __fd.state) === 'gameover');
   await shot(page, '6-gameover');
   await fd(page, () => { __fd.manual = false; });
@@ -269,7 +276,7 @@ try {
   k = await fd(broken.page, () => {
     if (!window.__fd) return 'no __fd';
     __fd.manual = true; __fd.startRun(1, { empty: true }); __fd.step(0.5);
-    __fd.player.lives = 1; __fd.spawn('drone', 6, __fd.player.band, __fd.player.position.x); __fd.score = 500; __fd.step(0.5); __fd.frame(16);
+    __fd.player.lives = 1; __fd.pickupState.absorbHit(true); __fd.spawn('drone', 6, __fd.player.band, __fd.player.position.x); __fd.score = 500; __fd.step(0.5); __fd.frame(16);
     return __fd.state;
   }).catch((e) => String(e));
   check('game runs and ends with localStorage throwing', k === 'gameover' && broken.errors.length === 0, `${k} ${broken.errors.slice(0, 2).join(' | ')}`);
@@ -278,6 +285,25 @@ try {
   const nopad = await open(() => { Object.defineProperty(Navigator.prototype, 'getGamepads', { value() { throw new Error('blocked'); } }); });
   k = await fd(nopad.page, () => { if (!window.__fd) return null; __fd.manual = true; __fd.startRun(1, { empty: true }); __fd.step(0.2); return __fd.input.poll(); }).catch((e) => String(e));
   check('a blocked Gamepad API falls back to keyboard silently', k && k.x === 0 && nopad.errors.length === 0, JSON.stringify(k));
+
+  // ---------------------------------------------------------------- controller pulled mid-flight
+  const stuck = await open(() => {
+    // a pad whose stick stays hard right and trigger stays held, like a browser keeping a stale entry after unplugging
+    const pad = { index: 0, id: 'fake', connected: true, mapping: 'standard', timestamp: 1, axes: [1, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === 7, value: i === 7 ? 1 : 0 })) };
+    Object.defineProperty(Navigator.prototype, 'getGamepads', { value() { return [pad]; } });
+    window.__stuckPad = pad;
+  });
+  k = await fd(stuck.page, () => {
+    if (!window.__fd) return null;
+    __fd.manual = true; __fd.startRun(1, { empty: true }); __fd.step(0.2);
+    const before = __fd.input.poll();
+    const ev = new Event('gamepaddisconnected'); ev.gamepad = window.__stuckPad; window.dispatchEvent(ev);
+    __fd.frame(16);
+    const after = __fd.input.poll();
+    return { beforeX: before.x, beforeFire: before.fire, afterX: after.x, afterFire: after.fire, state: __fd.state };
+  }).catch((e) => String(e));
+  check('a pulled controller pauses the game and its stale stick and trigger are ignored',
+    k && k.beforeX > 0.9 && k.beforeFire && k.afterX === 0 && !k.afterFire && k.state === 'pause' && stuck.errors.length === 0, JSON.stringify(k));
 } catch (e) {
   check('smoke script ran to the end', false, String(e.stack || e));
 }

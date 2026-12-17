@@ -133,7 +133,64 @@ function structureDims(rng, kind) {
   }
 }
 
-function buildStructures(rng, biome, kind, rows, length, v) {
+const SHIP = CONFIG.shipHalfExtents;
+const ESCAPE_MARGIN = 1;
+const SX = 0.6 * CONFIG.strafeSpeedX;   // same 60 % reach rule the walls use, it covers the acceleration lag
+const SY = 0.6 * CONFIG.strafeSpeedY;
+const X_MAX = W - SHIP.hw;
+const Y_MAX = CONFIG.bands * H - SHIP.hh;
+
+/**
+ * Seconds a ship needs to get from a row gap to a point where it clears structure `s`
+ * (over the top, or past its left or right side). Infinity if there is no such point.
+ */
+export function escapeSeconds(s, gap) {
+  const yHi = (gap.band + 1) * H - SHIP.hh;
+  const halfFree = gap.width / 2 - SHIP.hw;
+  const xLo = Math.max(-X_MAX, gap.x - halfFree);
+  const xHi = Math.min(X_MAX, gap.x + halfFree);
+  const over = s.h + SHIP.hh + ESCAPE_MARGIN;
+  const left = s.x - s.w / 2 - SHIP.hw - ESCAPE_MARGIN;
+  const right = s.x + s.w / 2 + SHIP.hw + ESCAPE_MARGIN;
+  let best = Infinity;
+  if (over <= Y_MAX) best = Math.min(best, Math.max(0, over - yHi) / SY);
+  if (left >= -X_MAX) best = Math.min(best, Math.max(0, xLo - left) / SX);
+  if (right <= X_MAX) best = Math.min(best, Math.max(0, right - xHi) / SX);
+  return best;
+}
+
+/** Seconds between a row and the near face of structure `s`, either way round. */
+export function rowStructureSeconds(row, s, v) {
+  const gap = row.z < s.z ? (s.z - s.d / 2) - (row.z + CONFIG.rowHalfDepth) : (row.z - CONFIG.rowHalfDepth) - (s.z + s.d / 2);
+  return (gap - SHIP.hd) / v;
+}
+
+/**
+ * Seconds needed to get past `s` from gap `g` of row `r`. A wall in front hides the obstacle
+ * until the ship is at the gap, so a real dodge behind a wall gets reaction time on top.
+ */
+export function neededSeconds(s, r, g) {
+  const e = escapeSeconds(s, g);
+  return e > 0 && r.type === 'wall' && r.z < s.z ? e + CONFIG.wallReactionSeconds : e;
+}
+
+/** True when every gap of every nearby row leaves time to get past `s` (and back into the next gap). */
+export function structureFair(s, rows, v) {
+  for (const r of rows) {
+    const dt = rowStructureSeconds(r, s, v);
+    if (dt > CONFIG.fairnessWindow) continue;
+    if (dt <= 0) return false;
+    for (const g of r.gaps) if (neededSeconds(s, r, g) > dt) return false;
+  }
+  return true;
+}
+
+/** The previous section's rows, shifted so they sit in front of the next section (negative z). */
+export function tailOf(section) {
+  return section.rows.map((r) => ({ ...r, z: r.z - section.length }));
+}
+
+function buildStructures(rng, biome, kind, rows, length, v, near) {
   const out = [];
   const want = kind === 'open' ? 9 : 6;
   const rowClear = 0.35 * CONFIG.minReactionSeconds * v;
@@ -145,13 +202,15 @@ function buildStructures(rng, biome, kind, rows, length, v) {
     const z = range(rng, 12 + dim.d / 2, length - 12 - dim.d / 2);
     if (rows.some((r) => Math.abs(r.z - z) - dim.d / 2 < rowClear)) continue;
     if (out.some((o) => Math.abs(o.z - z) - (o.d + dim.d) / 2 < spacing)) continue;
-    out.push({ kind: k, x, z, ...dim });
-    if (k === 'ship') out.push({ kind: 'bridge', x, z: z - 8, w: 6, d: 10, h: 13 });
+    const parts = [{ kind: k, x, z, ...dim }];
+    if (k === 'ship') parts.push({ kind: 'bridge', x, z: z - 8, w: 6, d: 10, h: 13 });
+    if (!parts.every((p) => structureFair(p, near, v))) continue;   // never park a block behind a gap with no way round it
+    out.push(...parts);
   }
   return out;
 }
 
-function buildSpawns(rng, index, kind, level, rows, structures, length, v) {
+function buildSpawns(rng, index, kind, level, rows, structures, length, v, near) {
   const spawns = [];
   const minGap = CONFIG.minReactionSeconds * v;
   const open = kind === 'open';
@@ -161,7 +220,7 @@ function buildSpawns(rng, index, kind, level, rows, structures, length, v) {
   for (let i = 0; i < waves; i++) {
     let z = ((i + 0.5 + (rng() - 0.5) * 0.6) / waves) * length;
     if (rows.some((r) => Math.abs(r.z - z) < 0.25 * minGap)) z += 0.3 * minGap;
-    const type = weighted(rng, [['drone', 5], ['weaver', level >= 1 ? 3 : 0], ['diver', level >= 2 ? 2 : 0], ['gunship', level >= 4 ? 1 : 0]]);
+    const type = weighted(rng, [['drone', 5], ['weaver', level >= 1 ? 3 : 0], ['diver', level >= 2 ? 2 : 0], ['gunship', level >= CONFIG.gunshipFromLevel ? 1 : 0]]);
     const size = type === 'gunship' ? 1 : 3 + Math.floor(rng() * (1 + Math.min(level / 6, 3)));
     const band = weighted(rng, [[1, 2], [2, 4], [3, 2]]);
     const pattern = type === 'gunship' ? 'single' : pick(rng, ['line', 'column', 'vee']);
@@ -183,6 +242,8 @@ function buildSpawns(rng, index, kind, level, rows, structures, length, v) {
       if (rows.some((r) => Math.abs(r.z - z) < 7)) continue;
       if (structures.some((s) => Math.abs(s.x - x) < s.w / 2 + 4 && Math.abs(s.z - z) < s.d / 2 + 4)) continue;
       if (spawns.some((s) => s.band === 0 && Math.abs(s.x - x) < 6 && Math.abs(s.z - z) < 6)) continue;
+      const c = CONFIG.enemy[type];
+      if (!structureFair({ x, z, w: 2 * c.hw, d: 2 * c.hd, h: 2 * c.hh }, near, v)) continue;   // a ground body is an obstacle too
       spawns.push({ z, type, band: 0, x, pattern: 'ground', phase: 0 });
       return;
     }
@@ -209,9 +270,10 @@ function buildSpawns(rng, index, kind, level, rows, structures, length, v) {
 }
 
 /**
+ * @param tail rows of the previous section (see tailOf), so nothing unfair straddles the seam
  * @returns {{index:number,level:number,kind:'open'|'fortress',biome:'urban'|'desert'|'sea',length:number,gate:boolean,rows:object[],structures:object[],spawns:object[]}}
  */
-export function generateSection(index, rng) {
+export function generateSection(index, rng, tail = []) {
   const level = index;
   const kind = index % 2 === 0 ? 'open' : 'fortress';
   const biome = BIOMES[Math.floor(index / CONFIG.sectionsPerBiome) % BIOMES.length];
@@ -222,7 +284,8 @@ export function generateSection(index, rng) {
   let rows = buildRows(rng, kind, level, length, v);
   for (let tries = 0; tries < 50 && !rowsValid(rows, kind); tries++) rows = buildRows(rng, kind, level, length, v);
 
-  const structures = buildStructures(rng, biome, kind, rows, length, v);
-  const spawns = buildSpawns(rng, index, kind, level, rows, structures, length, v);
+  const near = tail.length ? [...tail, ...rows] : rows;   // rows of the previous section count near the start
+  const structures = buildStructures(rng, biome, kind, rows, length, v, near);
+  const spawns = buildSpawns(rng, index, kind, level, rows, structures, length, v, near);
   return { index, level, kind, biome, length, gate, rows, structures, spawns };
 }

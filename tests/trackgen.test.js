@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/config.js';
 import { speedForLevel } from '../src/rules.js';
-import { makeRng, generateSection } from '../src/trackgen.js';
+import { makeRng, generateSection, escapeSeconds, rowStructureSeconds, neededSeconds, tailOf } from '../src/trackgen.js';
 
 const SEEDS = [1, 42, 20261128];
-const all = (fn) => { for (const seed of SEEDS) { const rng = makeRng(seed); for (let i = 0; i < 60; i++) fn(generateSection(i, rng), seed); } };
+const all = (fn) => { for (const seed of SEEDS) { const rng = makeRng(seed); let tail = []; for (let i = 0; i < 60; i++) { const s = generateSection(i, rng, tail); fn(s, seed, tail); tail = tailOf(s); } } };
 const GROUND = ['target', 'turret', 'flak', 'prize'];
 
 test('kinds alternate and biomes rotate every 3 sections', () => {
@@ -61,11 +61,11 @@ test('rows are spaced at least minReactionSeconds apart at section speed', () =>
   for (let i = 1; i < s.rows.length; i++) assert.ok(s.rows[i].z - s.rows[i - 1].z >= min - 1e-6);
   for (const r of s.rows) assert.ok(r.z <= s.length);
 }));
-test('ground spawns sit in band 0; gunships only from level 4; types are known', () => all((s) => {
+test('ground spawns sit in band 0; gunships only from gunshipFromLevel; types are known', () => all((s) => {
   for (const sp of s.spawns) {
     assert.ok(sp.type in CONFIG.baseScore, sp.type);
     if (GROUND.includes(sp.type)) assert.equal(sp.band, 0);
-    if (sp.type === 'gunship') assert.ok(s.level >= 4);
+    if (sp.type === 'gunship') assert.ok(s.level >= CONFIG.gunshipFromLevel);
     assert.ok(Math.abs(sp.x) <= CONFIG.corridorHalfWidth);
     assert.ok(sp.z >= 0 && sp.z <= s.length);
   }
@@ -110,4 +110,32 @@ test('structures stay in the corridor and away from rows', () => all((s) => {
 test('same seed gives identical sections', () => {
   const a = makeRng(99), b = makeRng(99);
   for (let i = 0; i < 12; i++) assert.deepEqual(generateSection(i, a), generateSection(i, b));
+});
+
+test('nothing on the ground blocks the way behind or in front of a row gap, across section seams too', () => all((s, seed, tail) => {
+  const v = speedForLevel(s.level);
+  const rows = [...tail, ...s.rows];
+  const bodies = [
+    ...s.structures.map((st) => ({ ...st, what: st.kind })),
+    ...s.spawns.filter((sp) => sp.band === 0 && sp.type !== 'prize').map((sp) => {
+      const c = CONFIG.enemy[sp.type];
+      return { x: sp.x, z: sp.z, w: 2 * c.hw, d: 2 * c.hd, h: 2 * c.hh, what: sp.type };
+    }),
+  ];
+  for (const b of bodies) for (const r of rows) {
+    const dt = rowStructureSeconds(r, b, v);
+    if (dt > CONFIG.fairnessWindow) continue;
+    assert.ok(dt > 0, `${b.what} overlaps a row (seed ${seed}, section ${s.index})`);
+    for (const g of r.gaps) assert.ok(neededSeconds(b, r, g) <= dt, `${b.what} at z=${b.z.toFixed(0)} unescapable from gap band ${g.band} (seed ${seed}, section ${s.index})`);
+  }
+}));
+test('escapeSeconds: a tower straight behind a narrow low gap needs time, a short block is cleared from above', () => {
+  const H = CONFIG.bandHeight;
+  const tower = { x: 0, z: 0, w: 10, d: 10, h: 25 };
+  const gap = { band: 0, x: 0, width: 13 };
+  assert.ok(escapeSeconds(tower, gap) > 0.1, "a 10-wide tower dead behind a 13-wide gap takes a real sidestep");
+  const block = { x: 0, z: 0, w: 10, d: 10, h: 4 };
+  assert.equal(escapeSeconds(block, { band: 1, x: 0, width: 13 }), 0, 'band 1 already flies over a 4-high block');
+  assert.ok(escapeSeconds(tower, { band: 3, x: 0, width: 13 }) < escapeSeconds(tower, gap));
+  assert.ok(H > 0);
 });

@@ -48,6 +48,7 @@ const G = {
   opts: {},
   rng: makeRng(1),
   sinceDrop: 0,
+  shieldFlash: 0,           // seconds the shield bubble still shows after an absorbed hit
   stateT: 0,
   attractZ: 0,
   tickCount: 0,
@@ -82,7 +83,7 @@ function startRun(seed = ((Date.now() % 2147483647) ^ Math.floor(Math.random() *
   G.rng = makeRng((seed ^ 0x9e3779b9) >>> 0);
   G.sinceDrop = CONFIG.dropMinGap * 0.5;
   debug.invincible = !!opts.invincible; debug.kills.length = 0; debug.rowHits = 0; debug.structHits = 0;
-  player.reset(); enemies.reset(); pickups.reset(); pickupState.reset(); fx.reset();
+  player.reset(); enemies.reset(); pickups.reset(); pickupState.reset(); fx.reset(); G.shieldFlash = 0;
   world.reset(seed, 0, opts);
   cam.x = 0; cam.y = player.position.y * CONFIG.cameraHeightFollow + CONFIG.cameraUp;
   audio.music.setLevel(0); audio.music.start();
@@ -155,17 +156,19 @@ function collect(kind) {
   }
 }
 
-function damage() {
+function damage(crash) {
   const p = player.position;
-  if (pickupState.absorbHit()) {
+  if (pickupState.absorbHit(crash)) {
+    // the regenerating shield takes it: a flash, a moment of grace, no ship lost
     fx.burst('shieldBurst', p.x, p.y, p.z); audio.sfx('shield');
-    handleKills(enemies.clearVisible(player, CONFIG.shieldBurstRadius), false);
-    player.grantInvulnerability(0.9);
+    if (crash) { fx.shake(0.35); hud.hurt(); }
+    player.grantInvulnerability(CONFIG.shieldHitInvuln);
+    G.shieldFlash = CONFIG.shieldFlashSeconds;
     return;
   }
   if (!player.hit()) return;
   fx.burst('bigExplosion', p.x, p.y, p.z); audio.sfx('playerDeath'); hud.hurt();
-  pickupState.reset();
+  pickupState.reset();                        // the new ship comes with a full shield
   enemies.clearVisible(player, 40);          // breathing room, no score
   if (player.lives <= 0) gameOver();
 }
@@ -206,9 +209,13 @@ function tick(dt, inp) {
   if (!player.invulnerable) {
     const kind = world.collisionKind(player);
     if (kind === 1) debug.rowHits++; else if (kind === 2) debug.structHits++;
-    if ((kind !== 0 || enemies.hitsPlayer(player)) && !debug.invincible) damage();
+    if (!debug.invincible) {
+      if (kind !== 0) damage(true);
+      else if (enemies.hitsPlayer(player)) damage(false);
+    }
   }
   pickupState.tick(dt);
+  if (G.shieldFlash > 0) G.shieldFlash = Math.max(0, G.shieldFlash - dt);
 
   // effects that follow the simulation
   if (G.tickCount % 2 === 0) {
@@ -284,7 +291,7 @@ function render(dt) {
   if (front) attractCamera(time); else updateCamera(dt);
 
   world.render(time, origin, camera);
-  player.render(time, pickupState.shield);
+  player.render(time, G.shieldFlash > 0);
   enemies.render(time, origin);
   pickups.render(time, origin);
 
@@ -292,7 +299,7 @@ function render(dt) {
   if (!front) {
     hud.update({
       score: G.score, highScore: Math.max(G.highScore, G.score), lives: player.lives, level: world.level, band: player.band,
-      y: player.position.y, weapon: pickupState.weapon, weaponRemaining: pickupState.weaponRemaining, shield: pickupState.shield,
+      y: player.position.y, weapon: pickupState.weapon, weaponRemaining: pickupState.weaponRemaining, shieldHp: pickupState.shieldHp, shieldLevel: pickupState.shieldLevel,
     });
   }
 
@@ -363,6 +370,7 @@ input.onGesture(() => { audio.unlock(); });
 title.onLogo = () => { audio.music.start(); setState('title'); };
 window.addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play') setState('pause'); });
+input.onPadLost(() => { if (G.state === 'play') setState('pause'); });   // pulled controller: pause, never keep its last stick or trigger
 
 /** Debug and test handle. */
 const FD = {

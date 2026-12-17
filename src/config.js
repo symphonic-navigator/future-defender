@@ -42,6 +42,8 @@ export const CONFIG = deepFreeze({
   sectionsPerBiome: 3,
   minReactionSeconds: 1.5,
   rowHalfDepth: 1.5,
+  fairnessWindow: 3,       // seconds around a structure in which rows must leave a way past it
+  wallReactionSeconds: 0.5, // a wall hides what stands behind it: extra time to see it through the gap
 
   // --- lives and score -----------------------------------------------------
   startLives: 3,
@@ -68,10 +70,17 @@ export const CONFIG = deepFreeze({
   pickupRadius: 4.5,
   shieldBurstRadius: 45,
 
+  // --- regenerating shield -------------------------------------------------
+  shieldMax: 3,               // hits the shield absorbs before a ship is lost
+  shieldRechargeDelay: 3.0,   // seconds without a hit before it starts to recharge
+  shieldRechargeSeconds: 2.5, // seconds per recharged point
+  shieldHitInvuln: 0.6,       // grace after an absorbed hit
+  shieldFlashSeconds: 0.45,   // how long the bubble shows after an absorbed hit
+
   // --- enemies -------------------------------------------------------------
   enemy: {
-    drone: { hp: 1, hw: 2.0, hh: 1.2, hd: 2.0, speed: 22 },
-    weaver: { hp: 1, hw: 2.0, hh: 1.2, hd: 2.0, speed: 16, weaveAmp: 11, weaveFreq: 1.7 },
+    drone: { hp: 1, hw: 2.0, hh: 1.2, hd: 2.0, speed: 22, fireDz: 170, fireChance: 0.3, fireChancePerLevel: 0.06, fireChanceMax: 0.85 },
+    weaver: { hp: 1, hw: 2.0, hh: 1.2, hd: 2.0, speed: 16, weaveAmp: 11, weaveFreq: 1.7, fireEvery: 2.6, minRange: 50, maxRange: 210 },
     diver: { hp: 1, hw: 1.8, hh: 1.3, hd: 2.2, speed: 26, diveAt: 150 },
     gunship: { hp: 4, hw: 3.4, hh: 1.8, hd: 3.4, holdDistance: 110, holdSeconds: 7, fireEvery: 1.5 },
     target: { hp: 1, hw: 2.4, hh: 1.7, hd: 2.4 },
@@ -82,6 +91,7 @@ export const CONFIG = deepFreeze({
   enemyShotSpeed: 62,
   enemyShotRadius: 0.9,
   spawnAhead: 400,
+  gunshipFromLevel: 2,
 
   // --- pools ---------------------------------------------------------------
   maxShots: 160,

@@ -5,27 +5,46 @@ export function createPickupState() {
   const s = {
     weapon: 'none',
     weaponRemaining: 0,
-    shield: false,
+    /** Whole shield points left (0..shieldMax). Recharges by itself after a quiet spell. */
+    shieldHp: CONFIG.shieldMax,
+    /** Progress towards the next point, 0..1. */
+    shieldCharge: 0,
+    sinceHit: Infinity,
+    get shield() { return s.shieldHp > 0; },
+    /** 0..1 for the HUD bar, including the point that is charging. */
+    get shieldLevel() { return Math.min(1, (s.shieldHp + s.shieldCharge) / CONFIG.shieldMax); },
     /** @returns {string[]} instant effects: 'bomb' | 'life' */
     collect(kind) {
       if (kind === 'spread' || kind === 'rapid') { s.weapon = kind; s.weaponRemaining = CONFIG.pickupSeconds; return []; }
-      if (kind === 'shield') { s.shield = true; return []; }
+      if (kind === 'shield') { s.shieldHp = CONFIG.shieldMax; s.shieldCharge = 0; return []; }
       if (kind === 'bomb') return ['bomb'];
       if (kind === 'life') return ['life'];
       return [];
     },
     tick(dt) {
+      s.sinceHit += dt;
+      if (s.shieldHp < CONFIG.shieldMax && s.sinceHit >= CONFIG.shieldRechargeDelay) {
+        s.shieldCharge += Math.min(dt, s.sinceHit - CONFIG.shieldRechargeDelay) / CONFIG.shieldRechargeSeconds;
+        while (s.shieldCharge >= 1 && s.shieldHp < CONFIG.shieldMax) { s.shieldHp++; s.shieldCharge -= 1; }
+        if (s.shieldHp >= CONFIG.shieldMax) s.shieldCharge = 0;
+      }
       if (s.weapon === 'none') return;
       s.weaponRemaining -= dt;
       if (s.weaponRemaining <= 0) { s.weapon = 'none'; s.weaponRemaining = 0; }
     },
-    /** @returns {boolean} true if the shield took the hit */
-    absorbHit() {
-      if (!s.shield) return false;
-      s.shield = false;
+    /**
+     * A hit lands. Any hit stops the recharge for a while.
+     * @param drain true for crashes into walls and structures: they take the whole shield
+     * @returns {boolean} true if the shield took the hit
+     */
+    absorbHit(drain = false) {
+      s.sinceHit = 0; s.shieldCharge = 0;
+      if (s.shieldHp <= 0) return false;
+      s.shieldHp = drain ? 0 : s.shieldHp - 1;
       return true;
     },
-    reset() { s.weapon = 'none'; s.weaponRemaining = 0; s.shield = false; },
+    /** New ship: weapons gone, shield full. */
+    reset() { s.weapon = 'none'; s.weaponRemaining = 0; s.shieldHp = CONFIG.shieldMax; s.shieldCharge = 0; s.sinceHit = Infinity; },
   };
   return s;
 }

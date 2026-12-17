@@ -10,19 +10,19 @@ export function createHud(root = document) {
   const el = {
     hud: $('hud'), score: $('score'), hi: $('hiscore'), lives: $('lives'), level: $('level'),
     marker: $('alt-marker'), segs: Array.from(root.querySelectorAll('#altimeter .seg')),
-    chipWeapon: $('chip-weapon'), weaponName: $('weapon-name'), weaponBar: $('weapon-bar'), chipShield: $('chip-shield'),
+    chipWeapon: $('chip-weapon'), weaponName: $('weapon-name'), weaponBar: $('weapon-bar'), chipShield: $('chip-shield'), shieldBar: root.querySelector('#chip-shield .bar i'), shieldName: root.querySelector('#chip-shield .name'),
     banner: $('banner'), pause: $('pause'), gameover: $('gameover'), titleUi: $('title-ui'), titleHi: $('title-hi'),
     goScore: $('go-score'), goHi: $('go-hi'), goLevel: $('go-level'), goNew: $('go-new'), goContinue: $('go-continue'),
     scanlines: $('scanlines'), tint: $('tint'),
   };
-  const last = { score: -1, hi: -1, lives: -1, level: -1, band: -1, weapon: '', shield: null };
+  const last = { score: -1, hi: -1, lives: -1, level: -1, band: -1, weapon: '', shieldHp: -1, shieldLevel: -1 };
   const maxY = CONFIG.bands * CONFIG.bandHeight;
   let tint = 0;
 
   return {
     show(on) { el.hud.style.display = on ? 'block' : 'none'; el.scanlines.style.opacity = on ? '1' : '0'; },
 
-    /** @param s {{score,highScore,lives,level,band,y,weapon,weaponRemaining,shield}} */
+    /** @param s {{score,highScore,lives,level,band,y,weapon,weaponRemaining,shieldHp,shieldLevel}} */
     update(s) {
       if (s.score !== last.score) { el.score.textContent = pad(s.score, 7); last.score = s.score; }
       if (s.highScore !== last.hi) { el.hi.textContent = pad(s.highScore, 7); last.hi = s.highScore; }
@@ -36,7 +36,14 @@ export function createHud(root = document) {
         last.weapon = s.weapon;
       }
       if (s.weapon !== 'none') el.weaponBar.style.transform = `scaleX(${Math.max(0, s.weaponRemaining / CONFIG.pickupSeconds).toFixed(3)})`;
-      if (s.shield !== last.shield) { el.chipShield.classList.toggle('on', !!s.shield); last.shield = s.shield; }
+      if (s.shieldHp !== last.shieldHp) {
+        el.chipShield.classList.add('on');
+        el.chipShield.classList.toggle('empty', s.shieldHp <= 0);
+        el.shieldName.textContent = `SHIELD ${'▮'.repeat(Math.max(0, s.shieldHp))}${'▯'.repeat(Math.max(0, CONFIG.shieldMax - s.shieldHp))}`;
+        last.shieldHp = s.shieldHp;
+      }
+      const lvl = Math.round(s.shieldLevel * 200) / 200;
+      if (lvl !== last.shieldLevel) { el.shieldBar.style.transform = `scaleX(${lvl.toFixed(3)})`; last.shieldLevel = lvl; }
     },
 
     /** Big chrome text across the screen for a moment. */

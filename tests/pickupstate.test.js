@@ -14,17 +14,35 @@ test('a new weapon pickup replaces the active one and resets the timer', () => {
   const p = createPickupState(); p.collect('spread'); p.tick(5); p.collect('rapid');
   assert.equal(p.weapon, 'rapid'); assert.equal(p.weaponRemaining, CONFIG.pickupSeconds);
 });
-test('shield coexists with a weapon pickup', () => {
-  const p = createPickupState(); p.collect('rapid'); p.collect('shield');
-  assert.equal(p.weapon, 'rapid'); assert.equal(p.shield, true);
+test('a new ship starts with a full shield', () => {
+  const p = createPickupState();
+  assert.equal(p.shieldHp, CONFIG.shieldMax); assert.equal(p.shield, true); assert.equal(p.shieldLevel, 1);
 });
-test('second shield does not stack', () => {
-  const p = createPickupState(); p.collect('shield'); p.collect('shield');
-  assert.equal(p.absorbHit(), true); assert.equal(p.absorbHit(), false);
+test('the shield absorbs shieldMax hits, then the next hit goes through', () => {
+  const p = createPickupState();
+  for (let i = 0; i < CONFIG.shieldMax; i++) assert.equal(p.absorbHit(), true);
+  assert.equal(p.shield, false); assert.equal(p.absorbHit(), false);
 });
-test('absorbHit consumes the shield once', () => {
-  const p = createPickupState(); assert.equal(p.absorbHit(), false);
-  p.collect('shield'); assert.equal(p.absorbHit(), true); assert.equal(p.shield, false);
+test('a crash drains the whole shield but is survived', () => {
+  const p = createPickupState();
+  assert.equal(p.absorbHit(true), true); assert.equal(p.shieldHp, 0); assert.equal(p.absorbHit(true), false);
+});
+test('the shield recharges one point per shieldRechargeSeconds after the delay', () => {
+  const p = createPickupState(); p.absorbHit(); p.absorbHit();
+  p.tick(CONFIG.shieldRechargeDelay - 0.05); assert.equal(p.shieldHp, CONFIG.shieldMax - 2);
+  p.tick(0.05 + CONFIG.shieldRechargeSeconds + 0.01); assert.equal(p.shieldHp, CONFIG.shieldMax - 1);
+  p.tick(CONFIG.shieldRechargeSeconds); assert.equal(p.shieldHp, CONFIG.shieldMax); assert.equal(p.shieldCharge, 0);
+  p.tick(100); assert.equal(p.shieldHp, CONFIG.shieldMax);
+});
+test('a hit restarts the recharge delay and drops partial charge', () => {
+  const p = createPickupState(); p.absorbHit();
+  p.tick(CONFIG.shieldRechargeDelay + CONFIG.shieldRechargeSeconds / 2); assert.ok(p.shieldCharge > 0.4);
+  p.absorbHit(); assert.equal(p.shieldCharge, 0);
+  p.tick(CONFIG.shieldRechargeDelay - 0.1); assert.equal(p.shieldCharge, 0);
+});
+test('a shield pickup refills it at once and coexists with a weapon', () => {
+  const p = createPickupState(); p.collect('rapid'); p.absorbHit(true); p.collect('shield');
+  assert.equal(p.weapon, 'rapid'); assert.equal(p.shieldHp, CONFIG.shieldMax);
 });
 test('bomb and life return an instant effect and change no timers', () => {
   const p = createPickupState(); p.collect('rapid'); p.tick(2);
@@ -33,9 +51,9 @@ test('bomb and life return an instant effect and change no timers', () => {
   assert.equal(p.weapon, 'rapid'); assert.equal(p.weaponRemaining, before);
   assert.deepEqual(p.collect('spread'), []);
 });
-test('reset clears everything', () => {
-  const p = createPickupState(); p.collect('rapid'); p.collect('shield'); p.reset();
-  assert.equal(p.weapon, 'none'); assert.equal(p.shield, false);
+test('reset clears the weapon and refills the shield', () => {
+  const p = createPickupState(); p.collect('rapid'); p.absorbHit(true); p.reset();
+  assert.equal(p.weapon, 'none'); assert.equal(p.shieldHp, CONFIG.shieldMax);
 });
 test('rollDrop is always null before dropMinGap', () => {
   const rng = makeRng(5);

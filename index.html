@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Future Defender</title>
+<meta name="claude:search" content="Future Defender is an endless behind-the-ship rail shooter in 3D, inspired by the 1982 arcade game Zaxxon and styled like mid-80s TV sci-fi. The player strafes across four altitude bands, shooting air and ground targets while dodging obstacles through Metro, Wasteland and Ocean sectors. Keyboard or gamepad, with pickups, extra ships and a highscore table.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Press+Start+2P&display=swap" rel="stylesheet">
 <script type="importmap">
@@ -58,6 +59,8 @@
   .chip .bar { height: 6px; margin-top: 5px; border: 1px solid currentColor; }
   .chip .bar i { display: block; height: 100%; width: 100%; background: currentColor; box-shadow: 0 0 10px currentColor; transform-origin: left; }
   #chip-weapon { color: var(--band2); } #chip-shield { color: var(--band1); }
+  #chip-shield.empty { color: #ff1a6e; animation: shield-empty .5s steps(2) infinite; }
+  @keyframes shield-empty { 50% { opacity: .45; } }
 
   #banner { position: absolute; top: 24vh; left: 0; right: 0; text-align: center; font-size: clamp(22px, 4.4vw, 60px); font-style: italic; opacity: 0;
     background: linear-gradient(#fff 0 42%, #6ad 50%, #214 52%, #f5a 60%, #fd6 100%); -webkit-background-clip: text; background-clip: text; color: transparent;

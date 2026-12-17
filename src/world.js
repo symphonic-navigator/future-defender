@@ -2,7 +2,7 @@
 // Logical z grows forward; everything is drawn at world z = -(z - origin), origin = ship z.
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
-import { generateSection, makeRng } from './trackgen.js';
+import { generateSection, makeRng, tailOf } from './trackgen.js';
 import { shipHitsBox, shipPassesRow, bandOf } from './collide.js';
 import { setInstance, hazardMaterial, HAZARD_ORDER } from './gfx.js';
 
@@ -343,9 +343,10 @@ export function createWorld(scene) {
     add(slot.frames, 0, 44, 2, 91, 3, 3, c, 0, 0, 1.8);
   }
 
-  let nextIndex = 0, nextZ = 0;
+  let nextIndex = 0, nextZ = 0, tail = [];
   function loadSection(slot) {
-    const sec = generateSection(nextIndex++, rng);
+    const sec = generateSection(nextIndex++, rng, tail);
+    tail = tailOf(sec);
     if (options.empty) { sec.rows = []; sec.structures = []; sec.spawns = []; }
     if (options.noSpawns) sec.spawns = [];
     if (options.noStructures) sec.structures = [];
@@ -379,7 +380,8 @@ export function createWorld(scene) {
     reset(seed = 1, startIndex = 0, opts = {}) {
       rng = makeRng(seed); decoRng = makeRng(seed * 31 + 7);
       options.empty = !!opts.empty; options.noSpawns = !!opts.noSpawns; options.noStructures = !!opts.noStructures;
-      for (let i = 0; i < startIndex; i++) generateSection(i, rng);
+      tail = [];
+      for (let i = 0; i < startIndex; i++) tail = tailOf(generateSection(i, rng, tail));
       nextIndex = startIndex; nextZ = 0; current = null;
       for (const s of slots) { s.used = false; s.section = null; s.group.visible = false; }
       world.level = startIndex;

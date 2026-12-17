@@ -10,6 +10,7 @@ const H = CONFIG.bandHeight;
 const TYPES = ['drone', 'weaver', 'diver', 'gunship', 'target', 'turret', 'flak', 'prize'];
 const GROUND = { target: true, turret: true, flak: true, prize: true };
 const SIG = CONFIG.signalColor;
+const fract = (v) => v - Math.floor(v);
 
 function geometries() {
   const steel = 0x5a5f7a, darkSteel = 0x2c2f44, violet = 0x6a4ad0, amber = CONFIG.bandColors[0], gold = 0xffc83c;
@@ -184,6 +185,7 @@ export function createEnemies(scene) {
         e.targetY = e.y;
         e.hp = c.hp; e.t = 0; e.phase = sp.phase || 0; e.flash = 0; e.mode = 0; e.held = 0;
         e.fireT = 0.6 + (e.phase % 3) * 0.35;
+        e.roll = fract(Math.sin(sp.z * 12.9898 + sp.x * 78.233 + e.phase * 37.719) * 43758.5453);   // stable per spawn, no Math.random
         return e;
       }
       return null;
@@ -201,10 +203,18 @@ export function createEnemies(scene) {
         if (e.flash > 0) e.flash -= dt;
         const dz = e.z - p.z;
         switch (e.type) {
-          case 'drone': e.z -= c.speed * dt; break;
+          case 'drone':
+            e.z -= c.speed * dt;
+            // one aimed shot as it closes in; more drones shoot the higher the level
+            if (e.mode === 0 && dz < c.fireDz) {
+              e.mode = 1;
+              if (e.roll < Math.min(c.fireChanceMax, c.fireChance + c.fireChancePerLevel * lvl)) fireAt(e, e.y, player);
+            }
+            break;
           case 'weaver':
             e.z -= c.speed * dt;
             e.x = Math.max(-W + 2, Math.min(W - 2, e.baseX + Math.sin(e.t * c.weaveFreq + e.phase * 0.9) * c.weaveAmp));
+            if (dz > c.minRange && dz < c.maxRange) { e.fireT -= dt; if (e.fireT <= 0) { e.fireT = c.fireEvery * rate; fireAt(e, e.y, player); } }
             break;
           case 'diver':
             e.z -= c.speed * dt;
