@@ -149,9 +149,11 @@ export function createEnemies(scene) {
   function burstAt(player) {
     const p = player.position;
     const c = CONFIG.enemy.flak;
-    // never set a burst on or just behind a wall or energy grid: in a narrow gap there is nowhere to go
+    // never set a burst near a wall or energy grid: not in the gap, not behind it, and not just in front of it,
+    // where dodging the blast would leave no time to line up with the gap again
     const lead = player.speed * c.fuse;
-    if (rowAhead && rowAhead(p.z) < lead + c.radius + CONFIG.shipHalfExtents.hd + CONFIG.rowHalfDepth) return false;
+    const clear = c.radius + CONFIG.shipHalfExtents.hd + CONFIG.rowHalfDepth + player.speed * c.rowClearSeconds;
+    if (rowAhead && rowAhead(p.z) < lead + clear) return false;
     for (let i = 0; i < bursts.length; i++) {
       const b = bursts[i];
       if (b.active) continue;

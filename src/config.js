@@ -85,7 +85,7 @@ export const CONFIG = deepFreeze({
     gunship: { hp: 4, hw: 3.4, hh: 1.8, hd: 3.4, holdDistance: 110, holdSeconds: 7, fireEvery: 1.5 },
     target: { hp: 1, hw: 2.4, hh: 1.7, hd: 2.4 },
     turret: { hp: 2, hw: 2.0, hh: 2.0, hd: 2.0, fireEvery: 1.6, minRange: 45, maxRange: 190 },
-    flak: { hp: 2, hw: 2.2, hh: 1.6, hd: 2.2, fireEvery: 2.6, minRange: 60, maxRange: 200, fuse: 0.9, radius: 5.5, linger: 0.25 },
+    flak: { hp: 2, hw: 2.2, hh: 1.6, hd: 2.2, fireEvery: 2.6, minRange: 60, maxRange: 200, fuse: 0.9, radius: 5.5, linger: 0.25, rowClearSeconds: 1.0 },
     prize: { hp: 6, hw: 3.0, hh: 2.4, hd: 3.0 },
   },
   enemyShotSpeed: 62,
