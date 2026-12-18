@@ -378,6 +378,27 @@ try {
   }).catch((e) => String(e));
   check('weather: announced, rolls in to full strength, then clears again', k && /SANDSTORM INCOMING/.test(k.banner) && k.full > 0.99 && k.after === 0 && k.stormMusic === 'storm' && k.afterMusic === 'normal', JSON.stringify(k));
 
+  k = await fd(page, () => {
+    __fd.startRun(3, { empty: true }); __fd.step(0.3);
+    __fd.collect('spread'); __fd.collect('rapid'); __fd.step(0.1); __fd.frame(16);
+    const ret = document.getElementById('reticle');
+    return {
+      stacked: __fd.pickupState.has('spread') && __fd.pickupState.has('rapid'), rate: __fd.player.fireRate, pattern: __fd.player.shotPattern,
+      ring: !!ret, weaponsShown: ret ? ret.querySelectorAll('.gauge.weapon.on').length : 0,
+    };
+  }).catch((e) => String(e));
+  check('spread and rapid stack (fast fan), and the ring around the ship shows both', k && k.stacked && k.pattern === 'spread' && k.rate > 6 && k.ring && k.weaponsShown === 2, JSON.stringify(k));
+  k = await fd(page, () => {
+    __fd.startRun(3, { empty: true }); __fd.step(1.0);
+    const frames = (n) => { for (let i = 0; i < n; i++) __fd.frame(16); };
+    frames(30); const z0 = __fd.camera.position.z;
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab' })); __fd.step(0.8); frames(60);
+    const back = __fd.camera.position.z;
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Tab' })); __fd.step(1.5); frames(90);
+    return { pulled: back - z0, returned: Math.abs(__fd.camera.position.z - z0) };
+  }).catch((e) => String(e));
+  check('afterburner: the camera falls back while it burns and closes in again after', k && k.pulled > 6 && k.returned < 0.5, JSON.stringify(k));
+
   // ---------------------------------------------------------------- deep-space interlude
   k = await fd(page, () => {
     __fd.manual = true; __fd.startRun(7, { invincible: true }); __fd.step(0.5);
@@ -415,6 +436,7 @@ try {
   await fd(page, () => { __fd.manual = false; __fd.toTitle(); });
 
   check('no console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await page.close();   // a software-rendered attract mode left running starves the next page loads
 
   // ---------------------------------------------------------------- broken localStorage
   const broken = await open(() => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('denied'); } }); });

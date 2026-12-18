@@ -48,7 +48,8 @@ Keyboard and gamepad work at the same time. There are no touch controls.
 - **Brag links**: press C on the title or game-over screen to copy a link with your last run. Opening it shows the
   score with a checksum. That is a seal for fun among friends, not anti-cheat: the key is in the source.
 - **F2** opens a debug menu to jump to any sector, deep space or the boss. Cheats switch off the high score for the run.
-- **Afterburner** (hold): 2.2x forward speed within 0.1 s, and **no steering** at all until it has died down. Letting go takes about 0.3 s to slow down. Every unit flown on top of normal speed scores a point.
+- **Afterburner** (hold): 2.2x forward speed within 0.1 s, and **no steering** at all until it has died down. The
+  engines flare with shock diamonds and the camera falls back while it burns. Letting go takes about 0.3 s to slow down. Every unit flown on top of normal speed scores a point.
 - **Brake capacitor** (hold): 0.4x forward speed, for pulling up in front of a wall. Empty after 1.2 s, 14 s to refill,
   and once empty it needs the button released first.
 - **Escapes cost points**: every flying enemy that gets past you takes 20 % of its value off your score (never below
@@ -59,6 +60,10 @@ Keyboard and gamepad work at the same time. There are no touch controls.
 - **Chains**: wipe out a whole formation and the chain grows; let one member slip past or lose a ship and it breaks.
   Every third formation in a row earns a power-up. The chain is shown under the score.
 - **Bonus gates**: now and then the upper gap of a two-gap wall blinks white. Fly through it for a random power-up.
+- **Head-up display around the ship**: brake capacitor as the left half arc, shield as the right one (both blink red
+  when low), active weapons as stacked arcs on top (the kept boss weapon glows white), the chain at the bottom, and
+  the altimeter as a bar beside the brake.
+- **Spread and rapid stack**: both at once give a fast fan; each runs on its own timer.
 - Pickups drop from kills now and then: **Spread**, **Rapid**, **Shield** (refills it at once), **Smart Bomb**.
 - The track generator never parks a building or ground target behind a gap with no way past it, with extra reaction
   time behind walls, which hide what stands behind them. This holds across section seams too.

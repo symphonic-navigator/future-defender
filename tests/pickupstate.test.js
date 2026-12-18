@@ -10,10 +10,13 @@ test('weapon pickup lasts CONFIG.pickupSeconds then reverts to none', () => {
   p.tick(CONFIG.pickupSeconds - 0.1); assert.equal(p.weapon, 'spread');
   p.tick(0.2); assert.equal(p.weapon, 'none'); assert.equal(p.weaponRemaining, 0);
 });
-test('a new weapon pickup replaces the active one and resets the timer', () => {
+test('spread and rapid stack; picking one again restarts only its own timer', () => {
   const p = createPickupState(); p.collect('spread'); p.tick(5); p.collect('rapid');
-  assert.equal(p.weapon, 'rapid'); assert.equal(p.weaponRemaining, CONFIG.pickupSeconds);
+  assert.ok(p.has('spread') && p.has('rapid'), 'both at once');
+  p.tick(CONFIG.pickupSeconds - 5 + 0.01); assert.equal(p.has('spread'), false); assert.equal(p.has('rapid'), true);
+  p.collect('spread'); assert.ok(Math.abs(p.weaponLevel('spread') - 1) < 1e-9);
 });
+
 test('a new ship starts with a full shield', () => {
   const p = createPickupState();
   assert.equal(p.shieldHp, CONFIG.shieldMax); assert.equal(p.shield, true); assert.equal(p.shieldLevel, 1);
@@ -66,11 +69,11 @@ test('rollDrop rate after the gap is about dropChance, with the planned weights'
   assert.ok(c.bomb < c.shield && c.shield < c.spread && c.bomb > 0);
 });
 
-test('the boss reward lasts, ignores timed weapon pickups, and goes with the ship or the next interlude', () => {
+test('the boss reward lasts, stacks with the other timed weapon, and goes with the ship or the next interlude', () => {
   const p = createPickupState(); p.keepWeapon('spread');
-  p.tick(CONFIG.pickupSeconds * 5); assert.equal(p.weapon, 'spread');
-  p.collect('rapid'); assert.equal(p.weapon, 'spread');
+  p.tick(CONFIG.pickupSeconds * 5); assert.equal(p.has('spread'), true); assert.equal(p.weaponLevel('spread'), 1);
+  p.collect('rapid'); assert.ok(p.has('rapid') && p.has('spread'), 'a timed rapid stacks on the kept spread');
   p.collect('shield'); assert.equal(p.shieldHp, CONFIG.shieldMax, 'other pickups still work');
-  p.dropWeapon(); assert.equal(p.weapon, 'none');
+  p.dropWeapon(); assert.equal(p.has('spread'), false); assert.equal(p.has('rapid'), true, 'timed weapons outlive the reward');
   p.keepWeapon('rapid'); p.reset(); assert.equal(p.weapon, 'none'); assert.equal(p.weaponKept, false);
 });

@@ -100,6 +100,9 @@ export const CONFIG = deepFreeze({
     rampUp: 0.1,            // seconds to full burn
     rampDown: 0.3,          // seconds to slow down again: think before you light it
     pointsPerUnit: 1,       // score per unit of distance flown on top of normal speed
+    cameraPull: 9,          // the camera falls back this far while it burns
+    cameraRise: 2.5,
+    fovBoost: 7,
   },
 
   // --- brake capacitor (L2, or Left Shift) ---------------------------------

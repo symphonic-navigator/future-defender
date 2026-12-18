@@ -47,6 +47,23 @@ export function createPlayer(scene) {
   shieldMesh.visible = false;
   scene.add(shieldMesh);
 
+  // --- afterburner: a hot flame out of each engine and a row of shock diamonds behind it ---
+  const additive = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  const flameMat = additive(new THREE.Color(0x9ff8ff).multiplyScalar(2.2), 0.9);
+  const coreMat = additive(new THREE.Color(0xffffff).multiplyScalar(2.5), 1);
+  const diamondMat = additive(new THREE.Color(0xffb36a).multiplyScalar(2.4), 0.9);
+  const flameGeo = new THREE.ConeGeometry(0.2, 1, 10, 1, true).rotateX(-Math.PI / 2).translate(0, 0, 0.5);   // base at z 0, tip at +z (behind)
+  const diamondGeo = new THREE.OctahedronGeometry(0.15, 0).scale(1, 1, 2.2);
+  const burner = new THREE.Group();
+  const flames = [], cores = [], diamonds = [];
+  for (const ex of [-0.38, 0.38]) {
+    const f = new THREE.Mesh(flameGeo, flameMat); f.position.set(ex, 0, 2.3); burner.add(f); flames.push(f);
+    const c = new THREE.Mesh(flameGeo, coreMat); c.position.set(ex, 0, 2.3); burner.add(c); cores.push(c);
+    for (let i = 0; i < 4; i++) { const d = new THREE.Mesh(diamondGeo, diamondMat); d.position.set(ex, 0, 2.75 + i * 0.5); burner.add(d); diamonds.push(d); }
+  }
+  burner.visible = false;
+  mesh.add(burner);   // children follow the ship's roll, pitch and scale
+
   // --- shots (fixed pool, instanced) ---
   const shots = [];
   for (let i = 0; i < CONFIG.maxShots; i++) shots.push({ active: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, dist: 0, hd: CONFIG.shotHalfDepth });
@@ -140,8 +157,19 @@ export function createPlayer(scene) {
     },
 
     /** Position the meshes. Everything is drawn relative to the ship's z (floating origin). */
-    render(time, shield) {
+    render(time, shield, burn = 0) {
       const blink = invuln > 0 && Math.floor(time * 14) % 2 === 0;
+      burner.visible = burn > 0.02;
+      if (burner.visible) {
+        const flick = 0.85 + 0.15 * Math.sin(time * 61) + 0.08 * Math.sin(time * 97);
+        for (const f of flames) f.scale.set(1 + burn * 0.6, 1 + burn * 0.6, burn * 3.2 * flick);
+        for (const c of cores) c.scale.set(0.45, 0.45, burn * 1.6 * flick);
+        diamonds.forEach((d, i) => {
+          const k = Math.max(0, burn * 1.3 - i * 0.12);   // the far diamonds come in last and fade first
+          d.scale.setScalar(k * (0.85 + 0.2 * Math.sin(time * 40 + i * 1.7)));
+        });
+        flameMat.opacity = 0.6 + 0.4 * burn; diamondMat.opacity = 0.5 + 0.5 * burn;
+      }
       mesh.visible = p.visible && !blink;
       mesh.position.set(pos.x, pos.y, 0);
       mesh.rotation.set(p.pitch, 0, p.roll);

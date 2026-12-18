@@ -73,7 +73,7 @@ const G = {
   armed: false,             // fire must be seen released once before it can start or continue
 };
 const debug = { kills: [], rowHits: 0, structHits: 0, invincible: false, get shotsFired() { return player.shotsFired; } };
-const cam = { x: 0, y: 20, follow: CONFIG.cameraFollowX, baseFov: CONFIG.cameraFov };
+const cam = { x: 0, y: 20, follow: CONFIG.cameraFollowX, baseFov: CONFIG.cameraFov, pull: 0 };
 const prev = { fire: false, pause: false, mute: false };
 let lastAny = 0, acc = 0;
 
@@ -174,7 +174,7 @@ function handleKills(kills, allowDrop) {
 
 /** A guaranteed power-up from a chain or a bonus gate; the banner says where it came from. */
 function grantReward(source) {
-  const kinds = CONFIG.rewardKinds.filter((k) => !(pickupState.weaponKept && (k === 'spread' || k === 'rapid')));
+  const kinds = CONFIG.rewardKinds.filter((k) => k !== pickupState.kept);
   const kind = kinds[Math.floor(G.rng() * kinds.length)];
   collect(kind, `${source} \u00B7 ${PICKUP_BANNERS[kind]}`);
 }
@@ -426,8 +426,9 @@ function tick(dt, inp) {
   // music follows the drama: storms darken it, the boss turns it phrygian and fast
   const mood = G.jump ? 'jump' : interlude.phase === 'boss' ? 'boss' : world.biome === 'space' ? 'space' : (G.wx.phase === 'warn' || G.wx.phase === 'in' || G.wx.phase === 'hold') ? 'storm' : 'normal';
   if (mood !== G.mood) { G.mood = mood; audio.music.setMood(mood); }
-  player.fireRate = CONFIG.fireRate * (pickupState.weapon === 'rapid' ? CONFIG.rapidFactor : 1);
-  player.shotPattern = pickupState.weapon === 'spread' ? 'spread' : 'single';
+  // spread and rapid stack: both at once means a fast fan
+  player.fireRate = CONFIG.fireRate * (pickupState.has('rapid') ? CONFIG.rapidFactor : 1);
+  player.shotPattern = pickupState.has('spread') ? 'spread' : 'single';
 
   world.update(dt, p.z);
   const spawns = world.pendingSpawns(p.z);
@@ -477,14 +478,28 @@ function step(seconds) {
 }
 
 // ---------------------------------------------------------------- camera / resize
+const shipScreen = new THREE.Vector3();
+/** Where the ship is on screen, and what the ring around it shows. */
+function reticleState() {
+  shipScreen.set(player.position.x, player.position.y, 0).project(camera);
+  return {
+    x: (shipScreen.x * 0.5 + 0.5) * window.innerWidth, y: (-shipScreen.y * 0.5 + 0.5) * window.innerHeight,
+    spread: pickupState.weaponLevel('spread'), rapid: pickupState.weaponLevel('rapid'), kept: pickupState.kept,
+  };
+}
+
 function updateCamera(dt, snap = false) {
   const p = player.position;
   const k = snap ? 1 : Math.min(1, CONFIG.cameraLag * dt);
   cam.x += (p.x * cam.follow - cam.x) * k;
   cam.y += (p.y * CONFIG.cameraHeightFollow + CONFIG.cameraUp - cam.y) * k;
-  camera.position.set(cam.x + fx.shakeX, cam.y + fx.shakeY, CONFIG.cameraBack);
+  // afterburner: the camera falls back as the ship surges ahead, and closes in again as it slows
+  const pullTo = G.state === 'play' ? G.burn : 0;
+  cam.pull += (pullTo - cam.pull) * (snap ? 1 : Math.min(1, dt * (pullTo > cam.pull ? 5 : 7)));
+  const AB = CONFIG.afterburner;
+  camera.position.set(cam.x + fx.shakeX, cam.y + fx.shakeY + cam.pull * AB.cameraRise, CONFIG.cameraBack + cam.pull * AB.cameraPull);
   camera.rotation.set(-CONFIG.cameraPitch, 0, -player.roll * 0.1);
-  const fov = G.jump ? Math.max(cam.baseFov, CONFIG.interlude.jumpFov) : cam.baseFov;
+  const fov = (G.jump ? Math.max(cam.baseFov, CONFIG.interlude.jumpFov) : cam.baseFov) + cam.pull * AB.fovBoost;
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov += (fov - camera.fov) * (snap ? 1 : Math.min(1, dt * 4)); camera.updateProjectionMatrix(); }
 }
 function attractCamera(time) {
@@ -532,7 +547,7 @@ function render(dt) {
   if (front) attractCamera(time); else updateCamera(dt);
 
   world.render(time, origin, camera);
-  player.render(time, G.shieldFlash > 0);
+  player.render(time, G.shieldFlash > 0, G.state === 'play' ? G.burn : 0);
   enemies.render(time, origin);
   pickups.render(time, origin);
 
@@ -541,7 +556,7 @@ function render(dt) {
     hud.update({
       score: G.score, highScore: Math.max(G.highScore, G.score), lives: player.lives, level: world.level, band: player.band,
       y: player.position.y, weapon: pickupState.weapon, weaponRemaining: pickupState.weaponRemaining, weaponKept: pickupState.weaponKept,
-      interlude: interludeStatus(), chain: chain.count, burn: G.burn, cap: G.cap, braking: G.brake > 0.05, cheated: G.cheated, shieldHp: pickupState.shieldHp, shieldLevel: pickupState.shieldLevel,
+      reticle: reticleState(), interlude: interludeStatus(), chain: chain.count, burn: G.burn, cap: G.cap, braking: G.brake > 0.05, cheated: G.cheated, shieldHp: pickupState.shieldHp, shieldLevel: pickupState.shieldLevel,
     });
   }
 
@@ -625,7 +640,7 @@ const FD = {
   get highScore() { return G.highScore; },
   setState, startRun, toTitle, warp, step, frame, collect, corridorOnScreen,
   crtActive: () => title.crtActive(),
-  interlude, chain, cheat, showDebug, copyBrag, bragLink, quitToTitle,
+  interlude, chain, cheat, showDebug, camera, copyBrag, bragLink, quitToTitle,
   get cap() { return G.cap; },
   get burn() { return G.burn; },
   get jumping() { return G.jump; },

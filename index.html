@@ -88,6 +88,32 @@
   @keyframes toast { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
   #brag { z-index: 55; background: rgba(4, 2, 16, .88); }
   #brag.show { display: flex; opacity: 1; }
+  /* head-up display around the ship (src/reticle.js) */
+  #altimeter, #pickup, #chain { display: none !important; }
+  #reticle { position: absolute; left: 0; top: 0; width: 66vmin; height: 66vmin; pointer-events: none; overflow: visible; will-change: transform; }
+  #reticle .gauge path { fill: none; stroke-linecap: butt; }
+  #reticle .track { stroke: currentColor; stroke-width: 7; opacity: .18; }
+  #reticle .fill { stroke: currentColor; stroke-width: 7; filter: url(#rt-glow); }
+  #reticle .shield { color: var(--band1); } #reticle .brake { color: #8ad0ff; }
+  #reticle .brake.active .fill { stroke-width: 10; }
+  #reticle .warn { color: #ff1a6e; animation: rt-warn .45s steps(2) infinite; }
+  @keyframes rt-warn { 50% { opacity: .35; } }
+  #reticle .notch { stroke: #05020f; stroke-width: 2; }
+  #reticle .weapon { opacity: 0; transition: opacity .2s; } #reticle .weapon.on { opacity: 1; }
+  #reticle .weapon.spread { color: #ff9a3c; } #reticle .weapon.rapid { color: #ffd23c; }
+  #reticle .weapon.kept { color: #fff; } #reticle .weapon.kept .fill { stroke-width: 9; filter: url(#rt-glow) drop-shadow(0 0 6px #fff) drop-shadow(0 0 14px #cfe6ff); }
+  #reticle .chainseg { fill: none; stroke: #ffd23c; stroke-width: 6; opacity: .2; }
+  #reticle .chainseg.on { opacity: 1; filter: url(#rt-glow); }
+  #reticle .lbl { font: italic 9px var(--font, sans-serif); letter-spacing: .12em; fill: currentColor; opacity: .85; }
+  #reticle .lbl.weapon { opacity: 0; } #reticle .lbl.weapon.on { opacity: 1; }
+  #reticle .lbl.chain { fill: #ffd23c; }
+  #reticle .cell { fill: rgba(5, 2, 15, .45); stroke-width: 1.5; opacity: .6; }
+  #reticle .cell.b0 { stroke: var(--band0); color: var(--band0); } #reticle .cell.b1 { stroke: var(--band1); color: var(--band1); }
+  #reticle .cell.b2 { stroke: var(--band2); color: var(--band2); } #reticle .cell.b3 { stroke: var(--band3); color: var(--band3); }
+  #reticle .cell.on { fill: currentColor; opacity: 1; filter: url(#rt-glow); }
+  #reticle .marker { fill: #fff; }
+  #reticle .pop { animation: rt-pop .6s ease-out; }
+  @keyframes rt-pop { 25% { filter: brightness(3) drop-shadow(0 0 10px #ffd36e); } }
   #debug { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(4, 2, 16, .82); z-index: 50; }
   #debug.show { display: flex; }
   #debug pre { font: 15px/1.7 monospace; color: #cfe6ff; border: 1px solid #a97bff; padding: 18px 26px; box-shadow: 0 0 24px #a97bff55; background: #0a0624; }

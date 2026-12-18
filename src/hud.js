@@ -1,5 +1,6 @@
 // DOM HUD: score, lives, level, altimeter, pickup chips, banners and overlays.
 import { CONFIG } from './config.js';
+import { createReticle } from './reticle.js';
 
 const pad = (n, len) => String(Math.max(0, Math.floor(n))).padStart(len, '0');
 const SHIP_SVG = '<svg viewBox="0 0 24 20"><path d="M12 0 L15 11 L24 17 L14 16 L12 20 L10 16 L0 17 L9 11 Z" fill="#cfe6ff"/></svg>';
@@ -18,12 +19,14 @@ export function createHud(root = document) {
   const last = { score: -1, hi: -1, lives: -1, level: -1, band: -1, weapon: '', weaponKept: null, shieldHp: -1, shieldLevel: -1, interlude: undefined, chain: -1, burning: null, cap: -1, braking: null, cheated: null };
   const maxY = CONFIG.bands * CONFIG.bandHeight;
   let tint = 0;
+  const reticle = el.hud ? createReticle(el.hud) : null;
 
   return {
     show(on) { el.hud.style.display = on ? 'block' : 'none'; el.scanlines.style.opacity = on ? '1' : '0'; },
 
     /** @param s {{score,highScore,lives,level,band,y,weapon,weaponRemaining,shieldHp,shieldLevel}} */
     update(s) {
+      if (reticle && s.reticle) { reticle.place(s.reticle.x, s.reticle.y); reticle.update({ ...s.reticle, band: s.band, y: s.y, chain: s.chain ?? 0, cap: s.cap ?? 1, braking: s.braking, shieldLevel: s.shieldLevel }); }
       if (s.score !== last.score) { el.score.textContent = pad(s.score, 7); last.score = s.score; }
       if (s.highScore !== last.hi) { el.hi.textContent = pad(s.highScore, 7); last.hi = s.highScore; }
       if (s.lives !== last.lives) { el.lives.innerHTML = SHIP_SVG.repeat(Math.max(0, s.lives)); last.lives = s.lives; }
@@ -77,6 +80,7 @@ export function createHud(root = document) {
       const chip = kind === 'shield' ? el.chipShield : el.chipWeapon;
       for (const e of [chip, el.tint]) { if (!e) continue; e.classList.remove('pop'); void e.offsetWidth; }
       if (chip) chip.classList.add('pop');
+      reticle?.pop(kind);
       if (el.tint) { el.tint.classList.add('gold'); el.tint.style.opacity = '0.9'; tint = 0.9; setTimeout(() => el.tint.classList.remove('gold'), 700); }
     },
 
