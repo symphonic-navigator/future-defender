@@ -114,6 +114,9 @@
   #reticle .marker { fill: #fff; }
   #reticle .pop { animation: rt-pop .6s ease-out; }
   @keyframes rt-pop { 25% { filter: brightness(3) drop-shadow(0 0 10px #ffd36e); } }
+  #level { display: inline-block; transform-origin: right center; }
+  #level.pop { animation: level-pop .7s cubic-bezier(.2, 1.6, .4, 1); }
+  @keyframes level-pop { 0% { transform: scale(1); } 22% { transform: scale(1.9); color: #fff; text-shadow: 0 0 16px #fff, 0 0 30px var(--band2); } 100% { transform: scale(1); } }
   #debug { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(4, 2, 16, .82); z-index: 50; }
   #debug.show { display: flex; }
   #debug pre { font: 15px/1.7 monospace; color: #cfe6ff; border: 1px solid #a97bff; padding: 18px 26px; box-shadow: 0 0 24px #a97bff55; background: #0a0624; }

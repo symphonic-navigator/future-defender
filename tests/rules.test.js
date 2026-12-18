@@ -5,7 +5,7 @@ import { speedForLevel, scoreForKill, lifeThresholds, livesEarned } from '../src
 
 test('speed rises 6% per level and caps at 2.25x', () => {
   assert.equal(speedForLevel(0), CONFIG.baseSpeed);
-  assert.ok(Math.abs(speedForLevel(1) - CONFIG.baseSpeed * 1.06) < 1e-9);
+  assert.ok(Math.abs(speedForLevel(1) - CONFIG.baseSpeed * (1 + CONFIG.speedPerLevel)) < 1e-9);
   assert.equal(speedForLevel(500), CONFIG.baseSpeed * 2.25);
 });
 test('score multiplier is +10% per level, integer result', () => {

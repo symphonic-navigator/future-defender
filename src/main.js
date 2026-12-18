@@ -100,7 +100,7 @@ function startRun(seed = ((Date.now() % 2147483647) ^ Math.floor(Math.random() *
   G.rng = makeRng((seed ^ 0x9e3779b9) >>> 0);
   G.sinceDrop = CONFIG.dropMinGap * 0.5;
   debug.invincible = !!opts.invincible; debug.kills.length = 0; debug.rowHits = 0; debug.structHits = 0;
-  player.reset(); enemies.reset(); pickups.reset(); pickupState.reset(); fx.reset(); G.shieldFlash = 0; G.jump = false; interlude.stop(); chain.reset(); G.burn = 0; G.burnPoints = 0; G.cruise = rules.speedForLevel(0); G.brake = 0; G.cap = 1; G.brakeLock = false; G.cheated = !!opts.invincible; stopWeather(); G.mood = 'normal'; audio.music.setMood('normal');
+  player.reset(); enemies.reset(); pickups.reset(); pickupState.reset(); fx.reset(); G.shieldFlash = 0; G.jump = false; interlude.stop(); chain.reset(); G.burn = 0; G.burnPoints = 0; G.cruise = rules.speedForLevel(0); G.brake = 0; G.cap = 1; G.brakeLock = false; G.cheated = !!opts.invincible; hud.resetLevel(); stopWeather(); G.mood = 'normal'; audio.music.setMood('normal');
   world.reset(seed, 0, opts);
   cam.x = 0; cam.y = player.position.y * CONFIG.cameraHeightFollow + CONFIG.cameraUp;
   audio.music.setLevel(0); audio.music.start();

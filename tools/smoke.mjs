@@ -399,6 +399,14 @@ try {
   }).catch((e) => String(e));
   check('afterburner: the camera falls back while it burns and closes in again after', k && k.pulled > 6 && k.returned < 0.5, JSON.stringify(k));
 
+  k = await fd(page, () => {
+    __fd.startRun(3, { empty: true }); __fd.step(0.2); __fd.frame(16);
+    document.getElementById('level').classList.remove('pop'); const before = false;
+    __fd.warp(4); __fd.step(0.1); __fd.frame(16);
+    return { before, after: document.getElementById('level').classList.contains('pop'), text: document.getElementById('level').textContent };
+  }).catch((e) => String(e));
+  check('a level up makes the level number pop', k && !k.before && k.after && k.text === '05', JSON.stringify(k));
+
   // ---------------------------------------------------------------- deep-space interlude
   k = await fd(page, () => {
     __fd.manual = true; __fd.startRun(7, { invincible: true }); __fd.step(0.5);

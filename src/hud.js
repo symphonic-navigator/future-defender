@@ -30,7 +30,11 @@ export function createHud(root = document) {
       if (s.score !== last.score) { el.score.textContent = pad(s.score, 7); last.score = s.score; }
       if (s.highScore !== last.hi) { el.hi.textContent = pad(s.highScore, 7); last.hi = s.highScore; }
       if (s.lives !== last.lives) { el.lives.innerHTML = SHIP_SVG.repeat(Math.max(0, s.lives)); last.lives = s.lives; }
-      if (s.level !== last.level) { el.level.textContent = pad(s.level + 1, 2); last.level = s.level; }
+      if (s.level !== last.level) {
+        el.level.textContent = pad(s.level + 1, 2);
+        if (last.level >= 0 && s.level > last.level) { el.level.classList.remove('pop'); void el.level.offsetWidth; el.level.classList.add('pop'); }   // level up: the number jumps out
+        last.level = s.level;
+      }
       if (s.band !== last.band) { el.segs.forEach((seg, i) => seg.classList.toggle('on', i === s.band)); last.band = s.band; }
       el.marker.style.bottom = `${Math.max(0, Math.min(100, (s.y / maxY) * 100)).toFixed(1)}%`;
       if (s.weapon !== last.weapon) {
@@ -97,6 +101,7 @@ export function createHud(root = document) {
     tick(dt) { if (tint > 0) { tint = Math.max(0, tint - dt * 1.6); el.tint.style.opacity = tint.toFixed(3); } },
 
     showPause(on) { el.pause.classList.toggle('show', on); },
+    resetLevel() { last.level = -1; },
     showTitle(on, highScore = 0) { el.titleUi.classList.toggle('show', on); if (on) el.titleHi.textContent = pad(highScore, 7); },
     showGameOver(info) {
       el.gameover.classList.toggle('show', !!info);

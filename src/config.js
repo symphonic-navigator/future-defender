@@ -15,7 +15,7 @@ export const CONFIG = deepFreeze({
 
   // --- movement ------------------------------------------------------------
   baseSpeed: 60,
-  speedPerLevel: 0.06,
+  speedPerLevel: 0.04,     // gentler climb: the cap is reached around level 31 instead of 21
   speedCapFactor: 2.25,
   strafeSpeedX: 38,
   strafeSpeedY: 26,
