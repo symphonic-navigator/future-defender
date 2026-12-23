@@ -17,5 +17,6 @@
     "fflate": "0.8.4",
     "playwright": "^1.48.0",
     "three": "0.170.0"
-  }
+  },
+  "homepage": "https://symphonic-navigator.itch.io/future-defender"
 }

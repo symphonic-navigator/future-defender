@@ -520,7 +520,7 @@ try {
   await portal.keyboard.press('KeyC');
   k = await frame.waitForFunction(() => /COPIED/.test(document.getElementById('toast').textContent), null, { timeout: 5000 }).then(() => true, () => false);
   const copied = await frame.evaluate(() => window.__copied ?? '');
-  check('in a portal the brag is copied as text, without the address of the inner frame', k && /0004321/.test(copied) && !/127\.0\.0\.1/.test(copied), `${k} ${copied}`);
+  check('in a portal the brag is copied as text, without the address of the inner frame', k && /0004321/.test(copied) && !/127\.0\.0\.1/.test(copied) && (!DIST || copied.endsWith('\n' + JSON.parse(fs.readFileSync(path.join(PROJECT, 'package.json'), 'utf8')).homepage)), `${k} ${copied}`);
   await frame.evaluate(() => __fd.startRun(1, { empty: true }));
   await portal.click('#outside');
   check('clicking outside the frame pauses', await frame.waitForFunction(() => __fd.state === 'pause', null, { timeout: 5000 }).then(() => true, () => false));

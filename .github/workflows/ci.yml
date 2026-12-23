@@ -20,7 +20,6 @@ jobs:
       - run: npm test
       - name: Build the itch.io ZIP
         env:
-          ITCH_PAGE_URL: ${{ vars.ITCH_PAGE_URL }}
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: node tools/build.mjs ${TAG:+--tag "$TAG"}
       - uses: actions/upload-artifact@v7

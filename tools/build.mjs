@@ -1,5 +1,5 @@
 // Release build: bundles three.js, the game and the fonts into dist/web and packs that as a ZIP for itch.io.
-//   node tools/build.mjs [--tag v1.2.3]     ITCH_PAGE_URL: address that goes into copied scores
+//   node tools/build.mjs [--tag v1.2.3]
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,7 @@ import { checkTag, releasePage } from './release.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist'), WEB = path.join(DIST, 'web');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
-const { version } = JSON.parse(read('package.json'));
+const { version, homepage } = JSON.parse(read('package.json'));
 const tagAt = process.argv.indexOf('--tag');
 if (tagAt >= 0) checkTag(process.argv[tagAt + 1] ?? '', version);
 
@@ -30,7 +30,7 @@ for (const [family, pkg, weight] of FONTS) {
   css += `@font-face { font-family: "${family}"; font-weight: ${weight}; font-display: swap; src: url("fonts/${file}") format("woff2"); }\n`;
 }
 fs.writeFileSync(path.join(WEB, 'fonts.css'), css);
-fs.writeFileSync(path.join(WEB, 'index.html'), releasePage(read('index.html'), { version, pageUrl: process.env.ITCH_PAGE_URL ?? '' }));
+fs.writeFileSync(path.join(WEB, 'index.html'), releasePage(read('index.html'), { version, pageUrl: homepage }));
 fs.copyFileSync(path.join(ROOT, 'LICENSE'), path.join(WEB, 'LICENSE.txt'));
 fs.writeFileSync(path.join(WEB, 'THIRD-PARTY-LICENSES.txt'), [
   ['three.js', 'node_modules/three/LICENSE'],

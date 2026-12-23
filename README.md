@@ -1,5 +1,7 @@
 # Future Defender
 
+**[Play it on itch.io](https://symphonic-navigator.itch.io/future-defender)**
+
 An endless behind-the-ship rail shooter in three.js, in the spirit of *Zaxxon* (1982) and dressed as
 mid-80s TV sci-fi. A Tidesson Communications experiment: specified in conversation, built as a Claude artifact.
 
@@ -140,8 +142,8 @@ git push --follow-tags       # CI tests, builds and attaches the ZIP to the GitH
 ```
 
 CI refuses a tag that does not match `package.json`. Every pull request and push to `master` also builds the ZIP and
-keeps it as a workflow artifact. To put the address of the itch.io page into copied scores, set the repository
-variable `ITCH_PAGE_URL`.
+keeps it as a workflow artifact. Copied scores carry the address of the itch.io page, which is `homepage` in
+`package.json`.
 
 On itch.io: kind of project *HTML*, upload the ZIP, tick *This file will be played in the browser*, viewport
 960 x 540 with the fullscreen button on, *Mobile friendly* off.
