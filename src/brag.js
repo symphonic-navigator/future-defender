@@ -37,3 +37,9 @@ export function readBrag(hash) {
   if (![score, level, day].every(Number.isFinite)) return null;
   return { score, level, date: new Date(day * 86400000) };
 }
+
+/** The brag as plain text, for portals such as itch.io where a link cannot carry the run into the game. */
+export function bragText({ score, level, date }, pageUrl = '') {
+  const text = `FUTURE DEFENDER · ${String(score).padStart(7, '0')} points · level ${level + 1} · ${date.toISOString().slice(0, 10)}`;
+  return pageUrl ? `${text}\n${pageUrl}` : text;
+}

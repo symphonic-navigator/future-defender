@@ -6,13 +6,20 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PROJECT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DIST = process.argv.includes('--dist');   // test the release build instead of the sources
+const ROOT = DIST ? path.join(PROJECT, 'dist/web') : PROJECT;
 const SHOTS = process.argv.includes('--shots');
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2' };
 const CDN = 'https://cdn.jsdelivr.net/npm/three@0.170.0/';
 
 const server = http.createServer((req, res) => {
   const rel = decodeURIComponent(req.url.split('?')[0]);
+  if (rel === '/portal') {   // a page that embeds the game from another origin, the way itch.io does
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(`<body style="margin:0"><iframe src="${URL_}" width="960" height="540" style="border:0"></iframe><button id="outside">outside</button></body>`);
+    return;
+  }
   const file = path.join(ROOT, rel === '/' ? 'index.html' : rel);
   if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream' });
@@ -27,6 +34,7 @@ try { browser = await chromium.launch({ args: launchArgs }); }
 catch { browser = await chromium.launch({ channel: 'chrome', args: launchArgs }); }
 
 let failed = 0;
+const external = new Set();   // requests that left our own server
 const results = [];
 function check(name, ok, detail = '') {
   results.push(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || !detail ? '' : `  — ${detail}`}`);
@@ -40,17 +48,18 @@ async function open(init) {
   page.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g|ERR_FAILED|ERR_ABORTED|Failed to load resource/.test(m.text())) errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(String(e.stack || e)));
   await page.route(`${CDN}**`, (route) => {
-    const file = path.join(ROOT, 'node_modules/three', route.request().url().slice(CDN.length));
+    const file = path.join(PROJECT, 'node_modules/three', route.request().url().slice(CDN.length));
     if (!fs.existsSync(file)) return route.abort();
     route.fulfill({ status: 200, contentType: 'text/javascript', body: fs.readFileSync(file) });
   });
   await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+  page.on('request', (req) => { if (!req.url().startsWith(URL_) && /^http/.test(req.url())) external.add(req.url()); });
   if (init) await page.addInitScript(init);
   await page.goto(URL_);
   await page.waitForFunction(() => window.__fd && window.__fd.ready === true, null, { timeout: 15000 }).catch(() => {});
   return { page, errors, context };
 }
-const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(ROOT, `smoke-${name}.png`) }); };
+const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(PROJECT, `smoke-${name}.png`) }); };
 const fd = (page, fn, arg) => page.evaluate(fn, arg);
 
 try {
@@ -94,6 +103,8 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   check('blur clears held keys', await fd(page, () => __fd.input.poll().x) === 0);
   await page.keyboard.up('KeyD');
+  check('losing the focus pauses the game', await fd(page, () => __fd.state) === 'pause');
+  await fd(page, () => __fd.setState('play'));
   const band0 = await fd(page, () => __fd.player.band);
   await page.keyboard.down('KeyW');
   await fd(page, () => __fd.step(1.2));
@@ -266,7 +277,18 @@ try {
   await until(() => __fd.state === 'pause');
   await settle();
   await page.keyboard.press('Escape');
-  check('pause pressed again goes to the main menu, with the title theme', await until(() => __fd.state === 'title' && __fd.audio.music.mood === 'title'));
+  check('pause pressed again asks before it ends the run', await until(() => __fd.state === 'pause' && document.getElementById('quit-ask').classList.contains('show')));
+  await page.keyboard.press('KeyW');
+  check('any other key at the question flies on', await until(() => __fd.state === 'play' && !document.getElementById('quit-ask').classList.contains('show')));
+  await settle();
+  for (let i = 0; i < 3; i++) {
+    if (i === 1) await until(() => __fd.state === 'pause');
+    if (i === 2) await until(() => document.getElementById('quit-ask').classList.contains('show'));
+    await settle();
+    await page.waitForTimeout(450);
+    await page.keyboard.press('Escape');
+  }
+  check('confirming goes to the main menu, with the title theme', await until(() => __fd.state === 'title' && __fd.audio.music.mood === 'title'));
   await fd(page, () => __fd.startRun(1, { empty: true }));
   await fd(page, (H) => { __fd.manual = true; __fd.startRun(1, { empty: true }); __fd.player.lives = 1; __fd.pickupState.absorbHit(true); __fd.player.teleport(0, 2.5 * H); __fd.spawn('drone', 6, 2, 0); __fd.step(0.5); __fd.frame(16); }, H);
   check('losing the last life ends the game', await fd(page, () => __fd.state) === 'gameover');
@@ -327,6 +349,8 @@ try {
   }).catch((e) => String(e));
   check('brake: slows hard at once, the capacitor empties in about a second and refills slowly',
     k && Math.abs(k.slow - 0.4) < 0.03 && k.empty.cap < 0.1 && k.empty.ratio > 0.99 && k.stillHeld > 0.99 && k.refill > 0.2 && k.refill < 0.4, JSON.stringify(k));
+  await fd(page, () => { __fd.showDebug(false); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'F2', key: 'F2' })); });
+  check(DIST ? 'F2 does nothing in the release build' : 'F2 opens the debug menu', await fd(page, () => document.getElementById('debug').classList.contains('show')) === !DIST);
   k = await fd(page, () => {
     __fd.startRun(3, { empty: true }); __fd.step(0.3);
     __fd.showDebug(true);
@@ -335,7 +359,7 @@ try {
     __fd.step(0.2);
     return { open, biome: __fd.world.biome, boss: !!__fd.enemies.boss(), phase: __fd.interlude.phase, cheated: __fd.G.cheated, music: __fd.audio.music.mood };
   }).catch((e) => String(e));
-  check('debug menu: "Boss now" jumps into deep space with the boss, and marks the run as cheated',
+  if (!DIST) check('debug menu: "Boss now" jumps into deep space with the boss, and marks the run as cheated',
     k && !k.open && k.biome === 'space' && k.boss && k.phase === 'boss' && k.cheated && k.music === 'boss', JSON.stringify(k));
 
   k = await fd(page, () => {
@@ -446,6 +470,62 @@ try {
   check('no console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await page.close();   // a software-rendered attract mode left running starves the next page loads
 
+  // ---------------------------------------------------------------- a quick key at the pause menu is not lost
+  const quick = await open();
+  k = await fd(quick.page, () => {
+    const press = (code) => { for (const t of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(t, { code, key: code })); __fd.frame(16); };
+    __fd.manual = true; __fd.startRun(1, { empty: true }); __fd.frame(16);
+    press('Escape'); const paused = __fd.state;
+    __fd.frame(100); __fd.frame(100);
+    press('Escape'); const asking = __fd.G.quitAsk;
+    press('Escape'); const bounced = __fd.state;   // a double tap must not answer the question
+    press('KeyW');
+    return { paused, asking, bounced, after: __fd.state };
+  });
+  check('a key right after the question resumes, a double tap on Esc does not end the run', k.paused === 'pause' && k.asking && k.bounced === 'pause' && k.after === 'play', JSON.stringify(k));
+  await quick.page.close();
+
+  // ---------------------------------------------------------------- first impressions: skip, click, volume, controls
+  const first = await open();
+  const wait = (fn) => first.page.waitForFunction(fn, null, { timeout: 40000 }).then(() => true, () => false);
+  await first.page.keyboard.press('Enter');
+  await wait(() => __fd.title.phase === 'load');
+  await first.page.keyboard.press('Enter');
+  check('a second key skips the loading sequence', await first.page.waitForFunction(() => __fd.state === 'title', null, { timeout: 2500 }).then(() => true, () => false));
+  k = await first.page.locator('#title-ui').innerText();
+  check('the title lists afterburner, brake and volume, and does not advertise the debug menu', /AFTERBURNER/.test(k) && /BRAKE/.test(k) && /VOLUME/.test(k) && !/DEBUG/.test(k), k);
+  k = await fd(first.page, () => {
+    const fits = [];
+    for (const el of document.querySelectorAll('#title-ui .pix')) { const r = el.getBoundingClientRect(); fits.push(r.top >= 0 && r.bottom <= innerHeight); }
+    return fits.every(Boolean);
+  });
+  check('the title fits the window', k);
+  await first.page.keyboard.press('-');
+  await first.page.keyboard.press('-');
+  check('minus turns the volume down, says so and stores it', await wait(() => __fd.audio.volume === 8 && /VOLUME 8/.test(document.getElementById('toast').textContent) && /"volume":8/.test(localStorage.getItem('future-defender.audio'))));
+  await first.page.waitForTimeout(500);
+  await first.page.mouse.click(400, 300);
+  check('a mouse click starts the game from the title', await wait(() => __fd.state === 'play'));
+  await first.page.close();
+
+  // ---------------------------------------------------------------- embedded like on itch.io
+  const portal = await browser.newPage({ viewport: { width: 1100, height: 700 } });
+  await portal.route(`${CDN}**`, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: fs.readFileSync(path.join(PROJECT, 'node_modules/three', route.request().url().slice(CDN.length))) }));
+  await portal.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+  await portal.goto(URL_.replace('127.0.0.1', 'localhost') + 'portal');
+  const frame = await (await portal.waitForSelector('iframe')).contentFrame();
+  await frame.waitForFunction(() => window.__fd && window.__fd.ready, null, { timeout: 15000 });
+  await portal.mouse.click(300, 300);
+  await frame.evaluate(() => { document.addEventListener('copy', () => { window.__copied = String(document.activeElement.value ?? getSelection()); }); __fd.G.lastRun = { score: 4321, level: 2, date: new Date() }; __fd.toTitle(); });
+  await portal.keyboard.press('KeyC');
+  k = await frame.waitForFunction(() => /COPIED/.test(document.getElementById('toast').textContent), null, { timeout: 5000 }).then(() => true, () => false);
+  const copied = await frame.evaluate(() => window.__copied ?? '');
+  check('in a portal the brag is copied as text, without the address of the inner frame', k && /0004321/.test(copied) && !/127\.0\.0\.1/.test(copied) && (!DIST || copied.endsWith('\n' + JSON.parse(fs.readFileSync(path.join(PROJECT, 'package.json'), 'utf8')).homepage)), `${k} ${copied}`);
+  await frame.evaluate(() => __fd.startRun(1, { empty: true }));
+  await portal.click('#outside');
+  check('clicking outside the frame pauses', await frame.waitForFunction(() => __fd.state === 'pause', null, { timeout: 5000 }).then(() => true, () => false));
+  await portal.close();
+
   // ---------------------------------------------------------------- broken localStorage
   const broken = await open(() => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('denied'); } }); });
   k = await fd(broken.page, () => {
@@ -492,6 +572,8 @@ try {
 } catch (e) {
   check('smoke script ran to the end', false, String(e.stack || e));
 }
+
+if (DIST) check('the release build loads nothing from other servers', external.size === 0, [...external].join(' '));
 
 console.log(results.join('\n'));
 console.log(`\n${results.length - failed}/${results.length} checks passed`);

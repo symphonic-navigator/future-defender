@@ -234,6 +234,11 @@ export function createTitle(renderer, audio) {
     /** @param anyKey true on the frame a key, click or pad button was pressed */
     update(dt, anyKey) {
       t += dt; clock += dt;
+      if (anyKey && (phase === 'load' || phase === 'tear' || phase === 'assemble')) {   // seen it already
+        title.showLogo(); audio.sfx('life');
+        if (title.onLogo) title.onLogo();
+        anyKey = false;
+      }
       uniforms.uTime.value = clock;
       if (phase === 'boot') {
         if (anyKey) { phase = 'load'; t = 0; typed = cmd.length; audio.sfx('beep'); }

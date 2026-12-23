@@ -156,9 +156,10 @@ export const CONFIG = deepFreeze({
 
   // --- quality governor ----------------------------------------------------
   slowFrameMs: 20,
-  fastFrameMs: 14,
+  fastFrameMs: 18,             // just above a 60 Hz frame: vsync hides any headroom, so on-time counts as good
   slowFramesToStepDown: 90,
   fastFramesToStepUp: 600,
+  fastFramesToStepUpMax: 9600, // the wait doubles each time a better tier proves too heavy
 
   // --- colours -------------------------------------------------------------
   signalColor: 0xff1a6e,                       // reserved for things that kill you

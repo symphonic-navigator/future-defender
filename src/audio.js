@@ -1,5 +1,6 @@
 // Everything you hear is synthesised here with Web Audio. All methods are no-ops until unlock() succeeds.
 
+import { MAX_VOLUME } from './settings.js';
 const NOTE = (n) => 440 * Math.pow(2, (n - 69) / 12);
 // Four bars: Am, F, C, G. Bass roots (MIDI) and arpeggio chord tones.
 const BARS = [
@@ -87,12 +88,15 @@ const MOODS = {
 
 export function createAudio() {
   let ctx = null, master = null, sfxBus = null, musicBus = null, noiseBuffer = null;
+  let volume = MAX_VOLUME;
+  // squared, because loudness is not heard linearly
+  const masterGain = () => (muted ? 0 : 0.8 * (volume / MAX_VOLUME) ** 2);
   let muted = false, lastShot = 0;
   let timer = null, nextStep = 0, step = 0, tempo = 112, playing = false;
   let mood = MOODS.normal, wantMood = MOODS.normal;
 
   function build() {
-    master = ctx.createGain(); master.gain.value = muted ? 0 : 0.8;
+    master = ctx.createGain(); master.gain.value = masterGain();
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 6;
     master.connect(comp); comp.connect(ctx.destination);
@@ -200,6 +204,7 @@ export function createAudio() {
 
   const audio = {
     get muted() { return muted; },
+    get volume() { return volume; },
     state: () => (ctx ? ctx.state : 'none'),
 
     /** Must be called from inside a user gesture. Resolves false if audio is refused; never throws. */
@@ -240,7 +245,12 @@ export function createAudio() {
 
     setMuted(on) {
       muted = !!on;
-      if (master) master.gain.value = muted ? 0 : 0.8;
+      if (master) master.gain.value = masterGain();
+    },
+    /** Overall volume, 0 to MAX_VOLUME. */
+    setMasterVolume(v) {
+      volume = v;
+      if (master) master.gain.value = masterGain();
     },
   };
   return audio;

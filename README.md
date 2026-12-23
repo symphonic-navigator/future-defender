@@ -1,5 +1,7 @@
 # Future Defender
 
+**[Play it on itch.io](https://symphonic-navigator.itch.io/future-defender)**
+
 An endless behind-the-ship rail shooter in three.js, in the spirit of *Zaxxon* (1982) and dressed as
 mid-80s TV sci-fi. A Tidesson Communications experiment: specified in conversation, built as a Claude artifact.
 
@@ -21,12 +23,15 @@ New content is built in this style; it is not to be made more elaborate.
 | Afterburner | Tab (hold) | B or X (hold) |
 | Brake | Left Shift (hold) | L2 (hold) |
 | Pause | Esc or P | Start |
-| Resume / main menu | any key / pause again | any button / Start again |
-| Copy brag link | C (title or game over) | — |
-| Debug menu | F2 | — |
-| Mute | M | — |
+| Resume | any key | any button |
+| Main menu | pause again, then confirm with pause | Start again, then confirm with Start |
+| Start | Space or a mouse click | A / right trigger |
+| Skip the loading sequence | any key | any button |
+| Copy your score to brag | C (title or game over) | — |
+| Mute / volume | M / - and + (both are remembered) | — |
+| Debug menu (not in the release build) | F2 | — |
 
-Keyboard and gamepad work at the same time. There are no touch controls.
+Keyboard and gamepad work at the same time. The game pauses when it loses the focus, for example after a click beside the embedded game. There are no touch controls.
 
 ## Rules in short
 
@@ -46,8 +51,9 @@ Keyboard and gamepad work at the same time. There are no touch controls.
   banner tells you how close you were. Beat the boss within 20 seconds and you keep **Spread** or **Rapid** until you
   lose a ship or reach the next interlude. Either way, a hyperjump takes you back to the sectors.
 - **Brag links**: press C on the title or game-over screen to copy a link with your last run. Opening it shows the
-  score with a checksum. That is a seal for fun among friends, not anti-cheat: the key is in the source.
-- **F2** opens a debug menu to jump to any sector, deep space or the boss. Cheats switch off the high score for the run.
+  score with a checksum. That is a seal for fun among friends, not anti-cheat: the key is in the source. Embedded in
+  another page (itch.io), or in a build with a project page address, C copies the score as text plus that address instead.
+- **F2** opens a debug menu (development page only) to jump to any sector, deep space or the boss. Cheats switch off the high score for the run.
 - **Afterburner** (hold): 2.2x forward speed within 0.1 s, and **no steering** at all until it has died down. The
   engines flare with shock diamonds and the camera falls back while it burns. Letting go takes about 0.3 s to slow down. Every unit flown on top of normal speed scores a point.
 - **Brake capacitor** (hold): 0.4x forward speed, for pulling up in front of a wall. Empty after 1.2 s, 14 s to refill,
@@ -84,6 +90,8 @@ src/
   inputmerge.js       keyboard + gamepad -> one input state   (pure)
   quality.js          frame-time governor                     (pure)
   highscore.js        guarded high-score storage              (pure)
+  settings.js         guarded volume and mute storage         (pure)
+  timestep.js         display frame -> simulation steps       (pure)
   gfx.js              geometry and material helpers
   main.js             boot, state machine, fixed-step loop
   input.js            listeners and gamepad polling
@@ -96,7 +104,10 @@ src/
   hud.js              DOM HUD
   title.js            Kosmotron 16 boot, CRT shader, logo
 tests/                node --test, one file per pure module
+tools/build.mjs       release build: bundled game and ZIP for itch.io
+tools/release.mjs     release page and version-tag check      (pure)
 tools/smoke.mjs       headless-browser smoke test
+.github/workflows/    CI: tests, ZIP, GitHub release per version tag
 docs/superpowers/     design spec and implementation plan
 ```
 
@@ -110,21 +121,42 @@ npm install
 npx playwright install chromium-headless-shell   # once
 npm test            # unit tests for the pure modules
 npm run smoke       # drives the real page in headless Chromium; add `-- --shots` for screenshots
+npm run build       # release build: dist/web and dist/future-defender-<version>.zip
+npm run smoke:dist  # the same smoke test against the release build
 ```
 
-There is no build step. The page loads three.js 0.170.0 from jsDelivr through an import map; the smoke
+Development needs no build step. The development page loads three.js 0.170.0 from jsDelivr through an import map; the smoke
 test maps that URL to `node_modules/three`. To play locally, serve the folder with any static file server.
 
 `window.__fd` is the debug handle (`__fd.startRun(seed, opts)`, `__fd.warp(section)`, `__fd.collect(kind)`,
 `__fd.step(seconds)` ...). It is what the smoke test drives.
 
+## Release
+
+The ZIP contains everything the game needs (three.js, the fonts, all licences) and makes no request to other servers.
+A version tag releases it:
+
+```bash
+npm version 1.0.0            # sets the version, commits, tags v1.0.0
+git push --follow-tags       # CI tests, builds and attaches the ZIP to the GitHub release
+```
+
+CI refuses a tag that does not match `package.json`. Every pull request and push to `master` also builds the ZIP and
+keeps it as a workflow artifact. Copied scores carry the address of the itch.io page, which is `homepage` in
+`package.json`.
+
+On itch.io: kind of project *HTML*, upload the ZIP, tick *This file will be played in the browser*, viewport
+960 x 540 with the fullscreen button on, *Mobile friendly* off.
+
 ## Verification
 
-Checked automatically (58 unit tests, 51 smoke checks):
+Checked automatically (unit tests for the pure modules, smoke checks against the sources and the release build):
 
 - boots to the Kosmotron screen, loads, reaches the logo, starts on fire; CRT shader only before the logo
 - audio silent before the first interaction, running after; mute works
 - movement, corridor limits, banking; a held key is cleared on blur; a quick tap still registers
+- embedded from another origin: losing the focus pauses, a score can still be copied
+- the release build loads nothing from other servers
 - a 5-second frame gap is clamped; a hidden tab pauses; the ship stays on screen from 400x900 to 2400x600
 - **no safe altitude:** parking in any of the four bands through a fortress section crashes;
   flying through the gap centres never does
@@ -146,7 +178,8 @@ Not verifiable in the headless environment, to be confirmed by playing:
 - The high score lives in the browser's local storage, per viewer; it can be lost.
 - Audio unlocks on the first key press or click. A gamepad button alone does not count as a user
   gesture in most browsers.
-- The simulation runs at a fixed 120 Hz without render interpolation.
+- The simulation takes at most 1/120 s per step and always covers the whole display frame, so motion is even at any
+  refresh rate; runs are therefore not bit-for-bit repeatable across displays.
 
 ## Licence
 

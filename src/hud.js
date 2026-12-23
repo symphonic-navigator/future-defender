@@ -100,7 +100,9 @@ export function createHud(root = document) {
     hurt() { tint = 1; },
     tick(dt) { if (tint > 0) { tint = Math.max(0, tint - dt * 1.6); el.tint.style.opacity = tint.toFixed(3); } },
 
-    showPause(on) { el.pause.classList.toggle('show', on); },
+    showPause(on) { el.pause.classList.toggle('show', on); this.askQuit(false); },
+    /** The question before a run is ended from the pause menu. */
+    askQuit(on) { $('pause-help').classList.toggle('hide', on); $('quit-ask').classList.toggle('show', on); },
     resetLevel() { last.level = -1; },
     showTitle(on, highScore = 0) { el.titleUi.classList.toggle('show', on); if (on) el.titleHi.textContent = pad(highScore, 7); },
     showGameOver(info) {

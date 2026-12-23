@@ -3,26 +3,30 @@ import { mergeInput } from './inputmerge.js';
 
 const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Escape', 'KeyP', 'KeyM', 'Enter', 'Tab', 'ShiftLeft', 'F2']);
 
+// Keys with a job of their own: they never skip the intro, resume a paused game or leave the game-over screen.
+const isUtility = (e) => e.code === 'KeyM' || e.code === 'KeyC' || /^F\d+$/.test(e.code) || VOLUME_KEYS.has(e.key);
+export const VOLUME_KEYS = new Map([['+', 1], ['=', 1], ['-', -1]]);
+
 export function createInput(target = window) {
   const keys = new Set();
   const latched = new Set();   // keys pressed since the last poll, so a tap shorter than a frame still counts
   const merged = new Set();
   const gestureHandlers = [];
-  let anyCount = 0;
+  let anyCount = 0, gestures = 0, clicks = 0;
   let padAny = false;
   const lostPads = new Set();   // indices unplugged since their last connect: their last state must never stick
   const padLostHandlers = [];
 
-  const gesture = () => { anyCount++; for (const h of gestureHandlers) { try { h(); } catch { /* a refused unlock must not break input */ } } };
+  const gesture = (utility = false) => { gestures++; if (!utility) anyCount++; for (const h of gestureHandlers) { try { h(); } catch { /* a refused unlock must not break input */ } } };
   const onKeyDown = (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (GAME_KEYS.has(e.code)) e.preventDefault();
-    if (!e.repeat) { keys.add(e.code); latched.add(e.code); gesture(); }
+    if (!e.repeat) { keys.add(e.code); latched.add(e.code); gesture(isUtility(e)); }
   };
   const onKeyUp = (e) => { keys.delete(e.code); };
   const clear = () => { keys.clear(); latched.clear(); };
   const onVisibility = () => { if (target.document && target.document.hidden) clear(); };
-  const onPointer = () => { gesture(); };
+  const onPointer = (e) => { if (e.pointerType === 'mouse') clicks++; gesture(); };
   const onPadGone = (e) => {
     const i = e && e.gamepad ? e.gamepad.index : -1;
     if (i >= 0) lostPads.add(i);
@@ -69,7 +73,7 @@ export function createInput(target = window) {
       const pad = readPad();
       let now = false;
       if (pad) { for (let i = 0; i < pad.buttons.length; i++) { const b = pad.buttons[i]; if (b && b.pressed) { now = true; break; } } }
-      if (now && !padAny) anyCount++;
+      if (now && !padAny) { anyCount++; gestures++; }
       padAny = now;
       merged.clear();
       for (const k of keys) merged.add(k);
@@ -79,6 +83,10 @@ export function createInput(target = window) {
     },
     /** Counts key presses, clicks and pad button presses; compare between frames to detect "any key". */
     anyCount: () => anyCount,
+    /** Like anyCount, but includes the utility keys (mute, volume, copy, function keys). */
+    gestureCount: () => gestures,
+    /** Mouse clicks only: touch cannot steer the ship. */
+    clickCount: () => clicks,
     /** Run `fn` inside real user-gesture handlers (needed to unlock audio). */
     onGesture(fn) { gestureHandlers.push(fn); },
     /** Run `fn` when a gamepad is unplugged (the game pauses, the stale pad is ignored). */
