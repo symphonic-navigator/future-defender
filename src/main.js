@@ -638,11 +638,11 @@ function frame(ms) {
       }
       break;
     case 'pause':
-      if (G.stateT < 0.15) break;
       if (pauseEdge) {
+        if (G.stateT < 0.15) break;   // a double tap must not answer the question
         if (G.quitAsk) quitToTitle();
         else { G.quitAsk = true; G.stateT = 0; hud.askQuit(true); }
-      } else if (anyKey) setState('play');
+      } else if (anyKey && !inp.pause) setState('play');
       break;
     case 'gameover':
       if (!inp.fire) G.armed = true;

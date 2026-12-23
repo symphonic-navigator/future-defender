@@ -470,6 +470,21 @@ try {
   check('no console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await page.close();   // a software-rendered attract mode left running starves the next page loads
 
+  // ---------------------------------------------------------------- a quick key at the pause menu is not lost
+  const quick = await open();
+  k = await fd(quick.page, () => {
+    const press = (code) => { for (const t of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(t, { code, key: code })); __fd.frame(16); };
+    __fd.manual = true; __fd.startRun(1, { empty: true }); __fd.frame(16);
+    press('Escape'); const paused = __fd.state;
+    __fd.frame(100); __fd.frame(100);
+    press('Escape'); const asking = __fd.G.quitAsk;
+    press('Escape'); const bounced = __fd.state;   // a double tap must not answer the question
+    press('KeyW');
+    return { paused, asking, bounced, after: __fd.state };
+  });
+  check('a key right after the question resumes, a double tap on Esc does not end the run', k.paused === 'pause' && k.asking && k.bounced === 'pause' && k.after === 'play', JSON.stringify(k));
+  await quick.page.close();
+
   // ---------------------------------------------------------------- first impressions: skip, click, volume, controls
   const first = await open();
   const wait = (fn) => first.page.waitForFunction(fn, null, { timeout: 40000 }).then(() => true, () => false);
