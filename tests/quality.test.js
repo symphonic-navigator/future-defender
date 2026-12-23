@@ -20,3 +20,12 @@ test('600 fast frames step back up one tier', () => {
 test('never goes below 0 or above 4', () => {
   const q = createQuality(); assert.equal(feed(q, 50, 5000), 4); assert.equal(feed(q, 5, 50000), 0);
 });
+test('a 60 Hz display earns its quality back: vsync frames are not slow frames', () => {
+  const q = createQuality(); feed(q, 30, 90); assert.equal(q.level, 1);
+  assert.equal(feed(q, 1000 / 60, 600), 0);
+});
+test('a tier that proves too heavy is retried less and less often', () => {
+  const q = createQuality(); feed(q, 30, 90); feed(q, 16.7, 600); assert.equal(q.level, 0);
+  feed(q, 30, 90); assert.equal(q.level, 1);
+  assert.equal(feed(q, 16.7, 1199), 1); assert.equal(q.sample(16.7), 0);
+});

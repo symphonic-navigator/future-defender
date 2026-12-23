@@ -3,14 +3,16 @@ import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import * as rules from './rules.js';
 import { makeRng, ROUND } from './trackgen.js';
-import { createInput } from './input.js';
+import { VOLUME_KEYS, createInput } from './input.js';
 import { createPlayer } from './player.js';
 import { createWorld } from './world.js';
 import { createEnemies } from './enemies.js';
 import { createPickups } from './pickups.js';
 import { createInterlude } from './interlude.js';
 import { createChain } from './chain.js';
-import { bragHash, readBrag } from './brag.js';
+import { bragHash, bragText, readBrag } from './brag.js';
+import { splitFrame } from './timestep.js';
+import { MAX_VOLUME, changeVolume, loadAudioSettings, saveAudioSettings } from './settings.js';
 import { createPickupState, rollDrop } from './pickupstate.js';
 import { createFx } from './fx.js';
 import { createQuality } from './quality.js';
@@ -22,6 +24,11 @@ import { loadHighScore, saveHighScore } from './highscore.js';
 const storage = () => { try { return window.localStorage; } catch { return null; } };
 const rad = THREE.MathUtils.degToRad;
 const clamp = THREE.MathUtils.clamp;
+
+// The release build fills these in (tools/build.mjs); in the sources they are empty.
+const RELEASE = document.documentElement.hasAttribute('data-release');
+const PAGE_URL = document.querySelector('meta[name="fd-page"]')?.content ?? '';
+const EMBEDDED = window.top !== window.self;
 
 // ---------------------------------------------------------------- setup
 const canvas = document.getElementById('game');
@@ -68,14 +75,16 @@ const G = {
   lastRun: null,            // {score, level, date} of the last finished run, for the brag link           // seconds the shield bubble still shows after an absorbed hit
   stateT: 0,
   attractZ: 0,
-  tickCount: 0,
+  tickCount: 0,             // simulated time in 1/120 s, whatever the display's refresh rate
+  simTime: 0,
+  quitAsk: false,           // the pause menu is asking whether to end the run
   wallWarned: false,
   armed: false,             // fire must be seen released once before it can start or continue
 };
 const debug = { kills: [], rowHits: 0, structHits: 0, invincible: false, get shotsFired() { return player.shotsFired; } };
 const cam = { x: 0, y: 20, follow: CONFIG.cameraFollowX, baseFov: CONFIG.cameraFov, pull: 0 };
 const prev = { fire: false, pause: false, mute: false };
-let lastAny = 0, acc = 0;
+let lastAny = 0, lastGesture = 0, lastClick = 0;
 
 const PICKUP_BANNERS = { spread: 'SPREAD SHOT', rapid: 'RAPID FIRE', shield: 'SHIELD', bomb: 'SMART BOMB', life: 'EXTRA SHIP' };
 const BIOME_BANNERS = { urban: 'SECTOR: METRO', desert: 'SECTOR: WASTELAND', sea: 'SECTOR: OCEAN', space: 'DEEP SPACE' };
@@ -83,7 +92,7 @@ const AMBIENT = { urban: 5, desert: 8, sea: 4, space: 5 };   // fx palette indic
 
 // ---------------------------------------------------------------- state
 function setState(s) {
-  G.state = s; G.stateT = 0; G.armed = false;
+  G.state = s; G.stateT = 0; G.armed = false; G.quitAsk = false;
   const inGame = s === 'play' || s === 'pause' || s === 'gameover';
   hud.show(inGame);
   hud.showPause(s === 'pause');
@@ -92,11 +101,10 @@ function setState(s) {
   if (s === 'play') { audio.music.setVolume(0.42); audio.music.resume(); }
   else if (s === 'title') { G.mood = 'title'; audio.music.setMood('title'); audio.music.setLevel(-4); audio.music.setVolume(0.26); audio.music.resume(); }
   else audio.music.stop();
-  acc = 0;
 }
 
 function startRun(seed = ((Date.now() % 2147483647) ^ Math.floor(Math.random() * 1e9)) >>> 0, opts = {}) {
-  G.seed = seed; G.opts = opts; G.score = 0; G.tickCount = 0; G.wallWarned = false;
+  G.seed = seed; G.opts = opts; G.score = 0; G.tickCount = 0; G.simTime = 0; G.wallWarned = false;
   G.rng = makeRng((seed ^ 0x9e3779b9) >>> 0);
   G.sinceDrop = CONFIG.dropMinGap * 0.5;
   debug.invincible = !!opts.invincible; debug.kills.length = 0; debug.rowHits = 0; debug.structHits = 0;
@@ -218,7 +226,7 @@ function startWeather(kind) {
   G.wx.phase = 'warn'; G.wx.t = 0; G.wx.kind = kind;
   hud.banner(`${W.name} INCOMING`); audio.sfx('wallWarning');
 }
-function tickWeather(dt) {
+function tickWeather(dt, onBeat) {
   const C = CONFIG.weather, wx = G.wx, p = player.position;
   if (world.level !== wx.level) {
     wx.level = world.level;
@@ -234,8 +242,8 @@ function tickWeather(dt) {
   else if (wx.phase === 'hold') { a = 1; if (wx.t >= C.holdSeconds) { wx.phase = 'out'; wx.t = 0; } }
   else if (wx.phase === 'out') { a = Math.max(0, 1 - wx.t / C.rampSeconds); if (a <= 0) { stopWeather(); return; } }
   world.setWeather(a, C[wx.kind].color);
-  if (a > 0 && G.tickCount % 2 === 0) fx.weather(wx.kind, p.x, p.y, p.z, Math.round((wx.kind === 'urban' ? 2 : 5) * a));
-  if (wx.kind === 'sea' && a > 0.6 && G.rng() < 0.0035) { fx.flash(0.55); audio.sfx('thunder'); }   // lightning in the typhoon
+  if (a > 0 && onBeat && G.tickCount % 2 === 0) fx.weather(wx.kind, p.x, p.y, p.z, Math.round((wx.kind === 'urban' ? 2 : 5) * a));
+  if (wx.kind === 'sea' && a > 0.6 && G.rng() < 0.42 * dt) { fx.flash(0.55); audio.sfx('thunder'); }   // lightning in the typhoon
 }
 
 // ---------------------------------------------------------------- deep-space interlude
@@ -335,12 +343,21 @@ function toast(text) {
   toastEl.textContent = text; toastEl.classList.remove('show'); void toastEl.offsetWidth; toastEl.classList.add('show');
 }
 function bragLink(run) { return `${location.origin}${location.pathname}#${bragHash(run)}`; }
+/** Without the clipboard API (an embedding page may block it), the old copy command still works. */
+function copyByCommand(text) {
+  const field = document.createElement('textarea');
+  field.value = text; field.style.cssText = 'position:fixed;opacity:0';
+  document.body.append(field); field.select();
+  try { return document.execCommand('copy'); } catch { return false; } finally { field.remove(); }
+}
 async function copyBrag() {
   const run = G.lastRun;
   if (!run) { toast('PLAY A RUN FIRST'); return; }
-  const link = bragLink(run);
-  try { await navigator.clipboard.writeText(link); toast('BRAG LINK COPIED'); }
-  catch { toast(link); }   // clipboard refused: show it so it can be copied by hand
+  // a link only works where the game is the page itself; a portal such as itch.io shows it in a frame
+  const text = EMBEDDED || PAGE_URL ? bragText(run, PAGE_URL) : bragLink(run);
+  let copied = copyByCommand(text);
+  if (!copied) { try { await navigator.clipboard.writeText(text); copied = true; } catch { /* refused */ } }
+  toast(copied ? 'SCORE COPIED' : text);
 }
 const bragEl = document.getElementById('brag');
 function showIncomingBrag() {
@@ -349,17 +366,31 @@ function showIncomingBrag() {
   const pad = (n, l) => String(n).padStart(l, '0');
   bragEl.querySelector('.big').textContent = r ? pad(r.score, 7) : 'INVALID';
   bragEl.querySelector('.sub').textContent = r
-    ? `VERIFIED HIGH SCORE \u00B7 LEVEL ${pad(r.level + 1, 2)} \u00B7 ${r.date.toLocaleDateString('de-AT')}`
+    ? `VERIFIED HIGH SCORE \u00B7 LEVEL ${pad(r.level + 1, 2)} \u00B7 ${r.date.toISOString().slice(0, 10)}`
     : 'THIS BRAG LINK DOES NOT CHECK OUT';
   bragEl.classList.add('show');
-  const close = () => { bragEl.classList.remove('show'); history.replaceState(null, '', location.pathname + location.search); removeEventListener('keydown', close); };
-  addEventListener('keydown', close); bragEl.addEventListener('pointerdown', close);
+  const close = () => { bragEl.classList.remove('show'); history.replaceState(null, '', location.pathname + location.search); removeEventListener('keydown', close); removeEventListener('pointerdown', close); };
+  addEventListener('keydown', close); addEventListener('pointerdown', close);
 }
 showIncomingBrag();
 
+// ---------------------------------------------------------------- volume
+const audioSettings = loadAudioSettings(storage());
+audio.setMasterVolume(audioSettings.volume); audio.setMuted(audioSettings.muted);
+function audioChanged() {
+  saveAudioSettings(storage(), { volume: audio.volume, muted: audio.muted });
+  toast(audio.muted ? 'MUTED' : `VOLUME ${audio.volume} / ${MAX_VOLUME}`);
+}
+
 window.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;   // browser shortcuts: Ctrl+C, Ctrl and minus
+  if (!dbg.open && VOLUME_KEYS.has(e.key)) {
+    audio.setMasterVolume(changeVolume(audio.volume, VOLUME_KEYS.get(e.key)));
+    audio.setMuted(false); audioChanged();
+    return;
+  }
   if (e.code === 'KeyC' && !dbg.open && (G.state === 'gameover' || G.state === 'title')) { copyBrag(); return; }
-  if (e.code === 'F2') { e.preventDefault(); showDebug(!dbg.open); return; }
+  if (e.code === 'F2' && !RELEASE) { e.preventDefault(); showDebug(!dbg.open); return; }
   if (!dbg.open) return;
   e.preventDefault(); e.stopImmediatePropagation();
   if (e.code === 'Escape') { showDebug(false); return; }
@@ -397,7 +428,11 @@ const onShotBlocked = (x, y, z) => { fx.burst('block', x, y, z - 1.5); };
 // ---------------------------------------------------------------- simulation
 function tick(dt, inp) {
   const p = player.position;
-  G.tickCount++; G.sinceDrop += dt;
+  G.simTime += dt; G.sinceDrop += dt;
+  // effects run on a steady 120 Hz beat, so a fast display does not get more of them
+  const beat = Math.floor(G.simTime / CONFIG.fixedDt + 1e-6);
+  const onBeat = beat !== G.tickCount;
+  G.tickCount = beat;
 
   const target = rules.speedForLevel(world.level) * (G.jump ? CONFIG.interlude.jumpFactor : 1);
   G.cruise += (target - G.cruise) * Math.min(1, dt * (G.jump ? 3 : 0.8));
@@ -422,7 +457,7 @@ function tick(dt, inp) {
     if (whole > 0) { G.burnPoints -= whole; addScore(whole); }
   }
   if (interlude.phase !== 'off') { const ev = interlude.tick(dt, p.z); if (ev) interludeEvent(ev); }
-  tickWeather(dt);
+  tickWeather(dt, onBeat);
   // music follows the drama: storms darken it, the boss turns it phrygian and fast
   const mood = G.jump ? 'jump' : interlude.phase === 'boss' ? 'boss' : world.biome === 'space' ? 'space' : (G.wx.phase === 'warn' || G.wx.phase === 'in' || G.wx.phase === 'hold') ? 'storm' : 'normal';
   if (mood !== G.mood) { G.mood = mood; audio.music.setMood(mood); }
@@ -453,16 +488,16 @@ function tick(dt, inp) {
   }
   pickupState.tick(dt);
   if (G.shieldFlash > 0) G.shieldFlash = Math.max(0, G.shieldFlash - dt);
-  if (G.powerFlash > 0) { G.powerFlash = Math.max(0, G.powerFlash - dt); if (G.tickCount % 3 === 0) fx.trail(p.x, p.y, p.z, fx.palette.GOLD, 7, 0.35); }
+  if (G.powerFlash > 0) { G.powerFlash = Math.max(0, G.powerFlash - dt); if (onBeat && G.tickCount % 3 === 0) fx.trail(p.x, p.y, p.z, fx.palette.GOLD, 7, 0.35); }
 
   // effects that follow the simulation
-  if (G.tickCount % 2 === 0) {
+  if (onBeat && G.tickCount % 2 === 0) {
     for (let i = 0; i < shots.length; i++) { const s = shots[i]; if (s.active) fx.trail(s.x, s.y, s.z - 2, 4); }
     fx.exhaust(p.x, p.y, p.z, player.speed);
     if (G.burn > 0.3) fx.exhaust(p.x, p.y, p.z, player.speed);   // the afterburner flame
     if (G.jump) fx.jumpStreaks(p.x, p.y, p.z, 10);
   }
-  if (G.tickCount % 3 === 0) fx.ambient(p.x, 0, p.z, 1, AMBIENT[world.biome] ?? 4);
+  if (onBeat && G.tickCount % 3 === 0) fx.ambient(p.x, 0, p.z, 1, AMBIENT[world.biome] ?? 4);
 
   const wall = world.nextWallDistance(p.z);
   const warnAt = CONFIG.minReactionSeconds * player.speed;
@@ -575,32 +610,39 @@ function frame(ms) {
   const inp = input.poll();
   const any = input.anyCount();
   const anyKey = any !== lastAny; lastAny = any;
+  const gestures = input.gestureCount(), clicks = input.clickCount();
+  const anyGesture = gestures !== lastGesture, clicked = clicks !== lastClick;
+  lastGesture = gestures; lastClick = clicks;
   const pauseEdge = inp.pause && !prev.pause, muteEdge = inp.mute && !prev.mute;
   prev.fire = inp.fire; prev.pause = inp.pause; prev.mute = inp.mute;
-  if (muteEdge) audio.setMuted(!audio.muted);
+  if (muteEdge) { audio.setMuted(!audio.muted); audioChanged(); }
   G.stateT += dt;
 
   switch (G.state) {
     case 'boot':
-      title.update(dt, anyKey);
+      title.update(dt, title.phase === 'boot' ? anyGesture : anyKey);
       if (!title.opaque()) { G.attractZ += 75 * dt; world.update(dt, G.attractZ, true); }
       break;
     case 'title':
       title.update(dt, false);
       G.attractZ += 75 * dt; world.update(dt, G.attractZ, true);
+      if (clicked && G.stateT > 0.3) { startRun(); break; }
       if (!inp.fire) G.armed = true;
       else if (G.armed && G.stateT > 0.3) startRun();
       break;
     case 'play':
       if (pauseEdge) { setState('pause'); break; }
       if (!FD.manual && !dbg.open) {
-        acc += dt;
-        while (acc >= CONFIG.fixedDt && G.state === 'play') { tick(CONFIG.fixedDt, inp); acc -= CONFIG.fixedDt; }
+        const { n, h } = splitFrame(dt, CONFIG.fixedDt);
+        for (let i = 0; i < n && G.state === 'play'; i++) tick(h, inp);
       }
       break;
     case 'pause':
-      if (pauseEdge && G.stateT > 0.15) { quitToTitle(); break; }
-      if (anyKey && !muteEdge && G.stateT > 0.15) setState('play');
+      if (G.stateT < 0.15) break;
+      if (pauseEdge) {
+        if (G.quitAsk) quitToTitle();
+        else { G.quitAsk = true; G.stateT = 0; hud.askQuit(true); }
+      } else if (anyKey) setState('play');
       break;
     case 'gameover':
       if (!inp.fire) G.armed = true;
@@ -628,6 +670,7 @@ input.onGesture(() => { audio.unlock(); });
 title.onLogo = () => { audio.music.start(); setState('title'); };
 window.addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play') setState('pause'); });
+window.addEventListener('blur', () => { if (G.state === 'play') setState('pause'); });   // a click beside the embedded game: nobody is steering any more
 input.onPadLost(() => { if (G.state === 'play') setState('pause'); });   // pulled controller: pause, never keep its last stick or trigger
 
 /** Debug and test handle. */

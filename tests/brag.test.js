@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bragHash, readBrag } from '../src/brag.js';
+import { bragHash, readBrag, bragText } from '../src/brag.js';
 
 const run = { score: 76577, level: 17, date: new Date(Date.UTC(2026, 11, 17, 20)) };
 
@@ -18,4 +18,10 @@ test('changing any part breaks the seal', () => {
   assert.equal(readBrag(tampered.join('-')), null);
   assert.equal(readBrag(h.slice(0, -1) + (h.endsWith('a') ? 'b' : 'a')), null);
   assert.equal(readBrag('#nonsense'), null); assert.equal(readBrag(''), null);
+});
+test('inside a portal the brag is a text with the page address, not a link to the inner frame', () => {
+  const run = { score: 76577, level: 17, date: new Date(Date.UTC(2026, 11, 17)) };
+  assert.equal(bragText(run, 'https://example.itch.io/future-defender'),
+    'FUTURE DEFENDER · 0076577 points · level 18 · 2026-12-17\nhttps://example.itch.io/future-defender');
+  assert.equal(bragText(run, ''), 'FUTURE DEFENDER · 0076577 points · level 18 · 2026-12-17');
 });

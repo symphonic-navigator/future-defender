@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Future Defender</title>
+<meta name="fd-page" content="">
 <meta name="claude:search" content="Future Defender is an endless behind-the-ship rail shooter in 3D, inspired by the 1982 arcade game Zaxxon and styled like mid-80s TV sci-fi. The player strafes across four altitude bands, shooting air and ground targets while dodging obstacles through Metro, Wasteland and Ocean sectors. Keyboard or gamepad, with pickups, extra ships and a highscore table.">
+<!-- build:cdn (tools/build.mjs replaces this block with bundled files) -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Press+Start+2P&display=swap" rel="stylesheet">
 <script type="importmap">
@@ -15,6 +17,7 @@
   }
 }
 </script>
+<!-- /build:cdn -->
 <style>
   :root {
     --band0: #ffb000; --band1: #3cff7a; --band2: #2ee6ff; --band3: #a97bff;
@@ -142,6 +145,9 @@
   .blink { animation: blink 1s steps(2, start) infinite; }
   @keyframes blink { to { visibility: hidden; } }
   #pause { background: rgba(5,2,15,.55); }
+  #pause-help.hide, #quit-ask { display: none; }
+  #quit-ask.show { display: block; }
+  #quit-ask .ask { color: var(--gold); }
   #gameover { background: radial-gradient(ellipse at center, rgba(5,2,15,.35), rgba(5,2,15,.85)); }
   #gameover .stats { margin: 3vh 0; }
   #gameover .new { color: var(--gold); display: none; }
@@ -195,22 +201,30 @@
 <div id="debug" class="layer"><pre id="debug-text"></pre></div>
 
 <div id="title-ui" class="layer overlay">
-  <div class="pix start blink">PRESS FIRE TO START</div>
+  <div class="pix start blink">PRESS FIRE OR CLICK TO START</div>
   <table class="pix">
     <tr><td>MOVE</td><td>WASD / ARROWS / LEFT STICK</td></tr>
     <tr><td>FIRE</td><td>SPACE / A / RIGHT TRIGGER</td></tr>
+    <tr><td>AFTERBURNER</td><td>TAB / B / X (NO STEERING!)</td></tr>
+    <tr><td>BRAKE</td><td>LEFT SHIFT / LEFT TRIGGER</td></tr>
     <tr><td>PAUSE</td><td>ESC / P / START</td></tr>
-    <tr><td>MUTE</td><td>M</td></tr>
+    <tr><td>MUTE / VOLUME</td><td>M / &minus; +</td></tr>
   </table>
   <div class="pix hi">HIGH SCORE <span id="title-hi">0000000</span></div>
-  <div class="pix fine">C: COPY BRAG LINK OF YOUR LAST RUN &middot; F2: DEBUG</div>
-  <div class="pix fine">&copy; 1986 TIDESSON COMMUNICATIONS &middot; KEYBOARD OR GAMEPAD REQUIRED</div>
+  <div class="pix fine">C: COPY YOUR LAST SCORE TO BRAG</div>
+  <div class="pix fine">&copy; 1986 TIDESSON COMMUNICATIONS &middot; KEYBOARD OR GAMEPAD REQUIRED<span id="version"></span></div>
 </div>
 
 <div id="pause" class="layer overlay">
   <div class="big">PAUSED</div>
-  <div class="pix" style="margin-top:3vh">ANY KEY OR BUTTON TO RESUME</div>
-  <div class="pix fine" style="margin-top:1.5vh">ESC / START AGAIN: MAIN MENU</div>
+  <div id="pause-help">
+    <div class="pix" style="margin-top:3vh">ANY KEY OR BUTTON TO RESUME</div>
+    <div class="pix fine" style="margin-top:1.5vh">ESC / START AGAIN: MAIN MENU</div>
+  </div>
+  <div id="quit-ask">
+    <div class="pix ask" style="margin-top:3vh">END THIS RUN?</div>
+    <div class="pix" style="margin-top:1.5vh">ESC / START: YES &middot; ANY OTHER KEY: KEEP FLYING</div>
+  </div>
 </div>
 
 <div id="gameover" class="layer overlay">
@@ -222,7 +236,7 @@
     <div>LEVEL <span id="go-level">1</span></div>
   </div>
   <div class="pix blink" id="go-continue" style="visibility:hidden">PRESS FIRE</div>
-  <div class="pix fine" style="margin-top:2vh">C: COPY BRAG LINK</div>
+  <div class="pix fine" style="margin-top:2vh">C: COPY YOUR SCORE TO BRAG</div>
 </div>
 
 <div id="loadfail">FUTURE DEFENDER COULD NOT LOAD ITS 3D ENGINE.<br>CHECK YOUR CONNECTION AND RELOAD.</div>
