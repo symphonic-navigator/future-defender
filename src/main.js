@@ -4,6 +4,7 @@ import { CONFIG } from './config.js';
 import * as rules from './rules.js';
 import { makeRng, ROUND } from './trackgen.js';
 import { VOLUME_KEYS, createInput } from './input.js';
+import { createTouch } from './touch.js';
 import { createPlayer } from './player.js';
 import { createWorld } from './world.js';
 import { createEnemies } from './enemies.js';
@@ -12,10 +13,10 @@ import { createInterlude } from './interlude.js';
 import { createChain } from './chain.js';
 import { bragHash, bragText, readBrag } from './brag.js';
 import { splitFrame } from './timestep.js';
-import { MAX_VOLUME, changeVolume, loadAudioSettings, saveAudioSettings } from './settings.js';
+import { MAX_VOLUME, changeVolume, loadAudioSettings, loadOptions, nextOption, saveAudioSettings, saveOptions } from './settings.js';
 import { createPickupState, rollDrop } from './pickupstate.js';
 import { createFx } from './fx.js';
-import { createQuality } from './quality.js';
+import { QUALITY_TIERS, createQuality } from './quality.js';
 import { createAudio } from './audio.js';
 import { createHud } from './hud.js';
 import { createTitle } from './title.js';
@@ -29,6 +30,8 @@ const clamp = THREE.MathUtils.clamp;
 const RELEASE = document.documentElement.hasAttribute('data-release');
 const PAGE_URL = document.querySelector('meta[name="fd-page"]')?.content ?? '';
 const EMBEDDED = window.top !== window.self;
+// A phone or tablet: a finger is the main pointer. Decides the graphics; the controls follow whatever is being used.
+const HANDHELD = window.matchMedia?.('(pointer: coarse)').matches ?? false;
 
 // ---------------------------------------------------------------- setup
 const canvas = document.getElementById('game');
@@ -50,8 +53,8 @@ const chain = createChain();
 const spawnEnemy = (sp) => { chain.add(sp.group, sp.groupSize); return enemies.spawn(sp); };
 const interlude = createInterlude({ rng: () => G.rng(), spawn: spawnEnemy });
 const WEAPON_BANNER = { spread: 'SPREAD SHOT', rapid: 'RAPID FIRE' };
-const fx = createFx(scene, renderer, camera);
-const quality = createQuality();
+const fx = createFx(scene, renderer, camera, { handheld: HANDHELD });
+const quality = createQuality(HANDHELD ? { start: CONFIG.handheldStartTier, best: CONFIG.handheldBestTier } : {});
 const title = createTitle(renderer, audio);
 
 const G = {
@@ -84,7 +87,7 @@ const G = {
 const debug = { kills: [], rowHits: 0, structHits: 0, invincible: false, get shotsFired() { return player.shotsFired; } };
 const cam = { x: 0, y: 20, follow: CONFIG.cameraFollowX, baseFov: CONFIG.cameraFov, pull: 0 };
 const prev = { fire: false, pause: false, mute: false };
-let lastAny = 0, lastGesture = 0, lastClick = 0;
+let lastAny = 0, lastGesture = 0, lastClick = 0, lastTap = 0;
 
 const PICKUP_BANNERS = { spread: 'SPREAD SHOT', rapid: 'RAPID FIRE', shield: 'SHIELD', bomb: 'SMART BOMB', life: 'EXTRA SHIP' };
 const BIOME_BANNERS = { urban: 'SECTOR: METRO', desert: 'SECTOR: WASTELAND', sea: 'SECTOR: OCEAN', space: 'DEEP SPACE' };
@@ -93,6 +96,7 @@ const AMBIENT = { urban: 5, desert: 8, sea: 4, space: 5 };   // fx palette indic
 // ---------------------------------------------------------------- state
 function setState(s) {
   G.state = s; G.stateT = 0; G.armed = false; G.quitAsk = false;
+  document.body.dataset.state = s; touch.clear(); showOptions(false);
   const inGame = s === 'play' || s === 'pause' || s === 'gameover';
   hud.show(inGame);
   hud.showPause(s === 'pause');
@@ -346,8 +350,8 @@ function bragLink(run) { return `${location.origin}${location.pathname}#${bragHa
 /** Without the clipboard API (an embedding page may block it), the old copy command still works. */
 function copyByCommand(text) {
   const field = document.createElement('textarea');
-  field.value = text; field.style.cssText = 'position:fixed;opacity:0';
-  document.body.append(field); field.select();
+  field.value = text; field.readOnly = true; field.style.cssText = 'position:fixed;opacity:0;font-size:16px';   // read-only: no on-screen keyboard
+  document.body.append(field); field.select(); field.setSelectionRange(0, text.length);
   try { return document.execCommand('copy'); } catch { return false; } finally { field.remove(); }
 }
 async function copyBrag() {
@@ -378,15 +382,108 @@ showIncomingBrag();
 const audioSettings = loadAudioSettings(storage());
 audio.setMasterVolume(audioSettings.volume); audio.setMuted(audioSettings.muted);
 function audioChanged() {
+  drawOptions();
   saveAudioSettings(storage(), { volume: audio.volume, muted: audio.muted });
   toast(audio.muted ? 'MUTED' : `VOLUME ${audio.volume} / ${MAX_VOLUME}`);
 }
 
+// ---------------------------------------------------------------- touch: controls, buttons, options
+const options = loadOptions(storage());
+const touch = createTouch(document.getElementById('touch'), () => options);
+const optionsEl = document.getElementById('options');
+let touching = false, optionsOpen = false;
+
+/** Show the on-screen controls and prompts, or those for keyboard and gamepad. */
+function setTouching(on) {
+  if (on === touching) return;
+  touching = title.touch = on;
+  document.body.classList.toggle('touch', on);
+  touch.relayout();
+}
+input.onDevice((device) => setTouching(device === 'touch'));
+input.setTouch(() => {
+  if (!touching || G.state !== 'play') return null;
+  const s = touch.state();
+  return { ...s, fire: s.fire || options.autofire };
+});
+
+const OPTION_TEXT = { swap: (v) => (v ? 'RIGHT' : 'LEFT') };
+function drawOptions() {
+  document.getElementById('opt-volume').textContent = audio.muted ? 'MUTED' : `${audio.volume} / ${MAX_VOLUME}`;
+  for (const el of optionsEl.querySelectorAll('[data-option]')) {
+    const name = el.dataset.option, v = options[name];
+    el.querySelector('b').textContent = OPTION_TEXT[name]?.(v) ?? (typeof v === 'boolean' ? (v ? 'ON' : 'OFF') : v);
+  }
+}
+function showOptions(on) {
+  optionsOpen = on; G.armed = false;
+  optionsEl.classList.toggle('show', on);
+  if (on) drawOptions();
+}
+function cycleOption(name) {
+  options[name] = nextOption(name, options[name]);
+  saveOptions(storage(), options);
+  if (name === 'graphics') applyGraphics();
+  if (name === 'fps') fpsMeter.reset();
+  touch.relayout(); drawOptions();
+}
+function setVolume(by) { audio.setMasterVolume(changeVolume(audio.volume, by)); audio.setMuted(false); audioChanged(); }
+
+function askQuit() { G.quitAsk = true; G.stateT = 0; hud.askQuit(true); }
+const BUTTONS = {
+  pause: () => { if (G.state === 'play') setState('pause'); },
+  resume: () => { if (G.state === 'pause') setState('play'); },
+  quit: () => { if (G.state === 'pause') askQuit(); },
+  'quit-yes': () => { if (G.state === 'pause' && G.quitAsk) quitToTitle(); },
+  options: () => showOptions(true),
+  'options-close': () => showOptions(false),
+  option: (el) => cycleOption(el.dataset.option),
+  'volume-up': () => setVolume(1),
+  'volume-down': () => setVolume(-1),
+  mute: () => { audio.setMuted(!audio.muted); audioChanged(); },
+  copy: () => copyBrag(),
+};
+document.addEventListener('click', (e) => {
+  const el = e.target.closest?.('[data-ui]');
+  if (!el) return;
+  el.blur?.();   // a focused button would react to the space bar
+  BUTTONS[el.dataset.ui]?.(el);
+});
+document.addEventListener('contextmenu', (e) => { if (touching) e.preventDefault(); });   // a long press is not a right click
+
+/** Fullscreen and landscape, where the browser allows it (not on an iPhone, nor in every embedding page). */
+async function goFullscreen() {
+  const root = document.documentElement;
+  if (!options.fullscreen || document.fullscreenElement || !root.requestFullscreen) return;
+  try { await root.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation?.lock?.('landscape'); } catch { /* refused */ }
+}
+input.onTap(() => { if (G.state === 'title' && !optionsOpen) goFullscreen(); });
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && touching && G.state === 'play') setState('pause'); });
+
+// ---------------------------------------------------------------- graphics
+const GRAPHICS_TIER = { HIGH: 0, MEDIUM: 2, LOW: QUALITY_TIERS.length - 1 };
+const wantedTier = () => GRAPHICS_TIER[options.graphics] ?? quality.level;
+function applyGraphics() { if (wantedTier() !== fx.qualityTier()) fx.applyQuality(wantedTier()); }
+fx.setUpscaler(new URLSearchParams(location.search).get('up'));   // ?up=smooth: without FSR, to compare
+
+/** The optional line at the bottom: frames per second, the slowest frame, and what is being rendered. */
+const fpsMeter = {
+  el: document.getElementById('fps'), t: 0, n: 0, worst: 0,
+  reset() { this.t = this.n = this.worst = 0; this.el.textContent = ''; },
+  frame(ms) {
+    if (!options.fps) return;
+    this.t += ms; this.n++; this.worst = Math.max(this.worst, ms);
+    if (this.t < 500) return;
+    const i = fx.info();
+    this.el.textContent = `${Math.round((this.n * 1000) / this.t)} FPS · slowest ${Math.round(this.worst)} ms · ${i.scene.join('x')} > ${i.canvas.join('x')} ${i.upscaler.toUpperCase()} · tier ${i.tier}`;
+    this.t = this.n = this.worst = 0;
+  },
+};
+
 window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;   // browser shortcuts: Ctrl+C, Ctrl and minus
   if (!dbg.open && VOLUME_KEYS.has(e.key)) {
-    audio.setMasterVolume(changeVolume(audio.volume, VOLUME_KEYS.get(e.key)));
-    audio.setMuted(false); audioChanged();
+    setVolume(VOLUME_KEYS.get(e.key));
     return;
   }
   if (e.code === 'KeyC' && !dbg.open && (G.state === 'gameover' || G.state === 'title')) { copyBrag(); return; }
@@ -552,6 +649,8 @@ function resize() {
   const halfWidth = CONFIG.cameraBack * Math.tan(rad(camera.fov / 2)) * aspect;
   cam.follow = clamp(1 - (0.86 * halfWidth - CONFIG.shipHalfExtents.hw - 1) / CONFIG.corridorHalfWidth, CONFIG.cameraFollowX, 0.97);
   fx.resize(w, h);
+  touch.relayout();
+  if (touching && h > w && G.state === 'play') setState('pause');   // held upright: the hint to turn the device covers the game
 }
 
 const probe = new THREE.PerspectiveCamera();
@@ -613,6 +712,8 @@ function frame(ms) {
   const gestures = input.gestureCount(), clicks = input.clickCount();
   const anyGesture = gestures !== lastGesture, clicked = clicks !== lastClick;
   lastGesture = gestures; lastClick = clicks;
+  const taps = input.tapCount(), tapped = taps !== lastTap;
+  lastTap = taps;
   const pauseEdge = inp.pause && !prev.pause, muteEdge = inp.mute && !prev.mute;
   prev.fire = inp.fire; prev.pause = inp.pause; prev.mute = inp.mute;
   if (muteEdge) { audio.setMuted(!audio.muted); audioChanged(); }
@@ -620,13 +721,14 @@ function frame(ms) {
 
   switch (G.state) {
     case 'boot':
-      title.update(dt, title.phase === 'boot' ? anyGesture : anyKey);
+      title.update(dt, tapped || (title.phase === 'boot' ? anyGesture : anyKey));
       if (!title.opaque()) { G.attractZ += 75 * dt; world.update(dt, G.attractZ, true); }
       break;
     case 'title':
       title.update(dt, false);
       G.attractZ += 75 * dt; world.update(dt, G.attractZ, true);
-      if (clicked && G.stateT > 0.3) { startRun(); break; }
+      if (optionsOpen) { if (anyKey || tapped) showOptions(false); break; }
+      if ((clicked || tapped) && G.stateT > 0.3) { startRun(); break; }
       if (!inp.fire) G.armed = true;
       else if (G.armed && G.stateT > 0.3) startRun();
       break;
@@ -638,15 +740,16 @@ function frame(ms) {
       }
       break;
     case 'pause':
+      if (optionsOpen) { if (anyKey || tapped) showOptions(false); break; }
       if (pauseEdge) {
         if (G.stateT < 0.15) break;   // a double tap must not answer the question
         if (G.quitAsk) quitToTitle();
-        else { G.quitAsk = true; G.stateT = 0; hud.askQuit(true); }
+        else askQuit();
       } else if (anyKey && !inp.pause) setState('play');
       break;
     case 'gameover':
       if (!inp.fire) G.armed = true;
-      if (G.stateT > 1) { hud.allowContinue(); if ((G.armed && inp.fire) || anyKey) toTitle(); }
+      if (G.stateT > 1) { hud.allowContinue(); if ((G.armed && inp.fire) || anyKey || tapped) toTitle(); }
       break;
     default: break;
   }
@@ -660,16 +763,21 @@ function loop(now) {
   lastNow = now;
   frame(ms);
   if (G.state === 'play' && !FD.manual) {
-    const level = quality.sample(ms);
-    if (level !== fx.qualityTier()) fx.applyQuality(level);
+    if (options.graphics === 'AUTO') quality.sample(ms);
+    applyGraphics();
   }
+  fpsMeter.frame(ms);
 }
 
 // ---------------------------------------------------------------- wiring
 input.onGesture(() => { audio.unlock(); });
 title.onLogo = () => { audio.music.start(); setState('title'); };
 window.addEventListener('resize', resize);
-document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play') setState('pause'); });
+window.addEventListener('orientationchange', () => setTimeout(resize, 300));   // iOS reports the new size late
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && G.state === 'play') setState('pause');
+  if (HANDHELD) audio.sleep(document.hidden);   // no title music out of a pocket
+});
 window.addEventListener('blur', () => { if (G.state === 'play') setState('pause'); });   // a click beside the embedded game: nobody is steering any more
 input.onPadLost(() => { if (G.state === 'play') setState('pause'); });   // pulled controller: pause, never keep its last stick or trigger
 
@@ -677,7 +785,8 @@ input.onPadLost(() => { if (G.state === 'play') setState('pause'); });   // pull
 const FD = {
   ready: false,
   manual: false,           // true: the animation loop renders but does not advance the simulation
-  G, CONFIG, rules, debug, input, player, world, enemies, pickups, pickupState, fx, audio, title, hud,
+  G, CONFIG, rules, debug, input, player, world, enemies, pickups, pickupState, fx, audio, title, hud, touch, options, quality,
+  get touching() { return touching; },
   get state() { return G.state; },
   get score() { return G.score; }, set score(n) { G.score = n; },
   get highScore() { return G.highScore; },
@@ -703,6 +812,8 @@ const FD = {
 };
 window.__fd = FD;
 
+setTouching(HANDHELD);
+fx.applyQuality(wantedTier());
 resize();
 player.visible = false;
 world.reset(((Math.random() * 1e9) | 0) + 1, 0, { empty: true });

@@ -31,7 +31,18 @@ New content is built in this style; it is not to be made more elaborate.
 | Mute / volume | M / - and + (both are remembered) | — |
 | Debug menu (not in the release build) | F2 | — |
 
-Keyboard and gamepad work at the same time. The game pauses when it loses the focus, for example after a click beside the embedded game. There are no touch controls.
+Keyboard and gamepad work at the same time. The game pauses when it loses the focus, for example after a click beside the embedded game.
+
+### Phones and tablets
+
+Hold the device sideways. One thumb flies: the stick appears wherever it touches the left half. The other thumb has
+**BURN** (afterburner) and **BRAKE**, and can roll from one to the other. The ship fires by itself. The pause button is at
+the top; every menu has buttons, so no key is ever needed.
+
+**OPTIONS** (title and pause menu) sets volume, graphics, autofire (off adds a FIRE button), sensitivity, control size,
+the side of the stick, fullscreen on start, and a frame-rate display. All of it is remembered.
+
+The controls follow whatever is being used: a key press or a gamepad button hides them, a finger brings them back.
 
 ## Rules in short
 
@@ -77,6 +88,27 @@ Keyboard and gamepad work at the same time. The game pauses when it loses the fo
 - Three sectors alternate: Metro, Wasteland, Ocean.
 - Everything that can kill you is drawn in one reserved hot-pink signal colour, on top of all effects.
 
+## Resolution and FSR
+
+The canvas always has the full resolution (up to 2 device pixels per CSS pixel; phones and tablets at most 2.5 million
+pixels). When frames take too long, only the scene and its bloom are drawn smaller, and **FSR 1** (`src/fsr.js`, taken over
+from [Seraphfall](https://github.com/symphonic-navigator/seraphfall)) brings the picture back up:
+
+| Tier | Render scale | Bloom | Particles | |
+|------|--------------|-------|-----------|-|
+| 0 | 100 % | full | full | desktops start here; `GRAPHICS: HIGH` |
+| 1 | 77 % | full | full | best tier phones and tablets climb to |
+| 2 | 67 % | half size | full | phones and tablets start here; `GRAPHICS: MEDIUM` |
+| 3 | 59 % | half size | half | |
+| 4 | 50 % | off | half | `GRAPHICS: LOW` |
+
+- FSR needs an antialiased source, so the scene is drawn with 4x MSAA below 100 %.
+- The bloom's blur levels are weighted by its size, so the glow stays about as wide at every tier.
+- If even tier 4 is no faster, something else is the limit (a battery saver at 30 Hz, for example), and the better picture
+  comes back.
+- `?up=smooth` replaces FSR by plain bilinear scaling, to compare. In one frozen frame the contrast between neighbouring
+  pixels, relative to 100 %, was 0.96 with FSR and 0.83 without at tier 2.
+
 ## Project layout
 
 ```
@@ -87,19 +119,22 @@ src/
   trackgen.js         endless section generator               (pure)
   collide.js          bands and box tests                     (pure)
   pickupstate.js      pickup timers, stacking, drop roll      (pure)
-  inputmerge.js       keyboard + gamepad -> one input state   (pure)
+  inputmerge.js       keyboard + gamepad + touch -> one input (pure)
+  touchmath.js        layout and stick geometry for touch     (pure)
   quality.js          frame-time governor                     (pure)
   highscore.js        guarded high-score storage              (pure)
-  settings.js         guarded volume and mute storage         (pure)
+  settings.js         guarded audio and options storage       (pure)
   timestep.js         display frame -> simulation steps       (pure)
   gfx.js              geometry and material helpers
   main.js             boot, state machine, fixed-step loop
   input.js            listeners and gamepad polling
+  touch.js            on-screen stick and buttons
   player.js           ship, movement, banking, shots, lives
   world.js            sky, ground, sections, collision
   enemies.js          enemies, their shots, flak
   pickups.js          pickups as world objects
   fx.js               GPU particles, rings, shake, bloom
+  fsr.js              FSR 1 upscaling, last pass of the picture
   audio.js            Web Audio synth and music
   hud.js              DOM HUD
   title.js            Kosmotron 16 boot, CRT shader, logo
@@ -107,6 +142,9 @@ tests/                node --test, one file per pure module
 tools/build.mjs       release build: bundled game and ZIP for itch.io
 tools/release.mjs     release page and version-tag check      (pure)
 tools/smoke.mjs       headless-browser smoke test
+tools/smoke-touch.mjs the same for phones: touch, menus, small screens, FSR
+tools/smokekit.mjs    shared by both smoke tests
+licenses/             licence of the FSR port
 .github/workflows/    CI: tests, ZIP, GitHub release per version tag
 docs/superpowers/     design spec and implementation plan
 ```
@@ -122,7 +160,8 @@ npx playwright install chromium-headless-shell   # once
 npm test            # unit tests for the pure modules
 npm run smoke       # drives the real page in headless Chromium; add `-- --shots` for screenshots
 npm run build       # release build: dist/web and dist/future-defender-<version>.zip
-npm run smoke:dist  # the same smoke test against the release build
+npm run smoke:touch # phone side: real multi-touch events on emulated phones and a tablet
+npm run smoke:dist  # the same smoke tests against the release build, also smoke:touch:dist
 ```
 
 Development needs no build step. The development page loads three.js 0.170.0 from jsDelivr through an import map; the smoke
@@ -146,7 +185,7 @@ keeps it as a workflow artifact. Copied scores carry the address of the itch.io 
 `package.json`.
 
 On itch.io: kind of project *HTML*, upload the ZIP, tick *This file will be played in the browser*, viewport
-960 x 540 with the fullscreen button on, *Mobile friendly* off.
+960 x 540 with the fullscreen button on, *Mobile friendly* on with orientation *Landscape*.
 
 ## Verification
 
@@ -162,6 +201,8 @@ Checked automatically (unit tests for the pure modules, smoke checks against the
   flying through the gap centres never does
 - shots only hit in their own band; ground targets only from the deck; score and extra-life rules
 - all pickups; 200 simultaneous explosions stay inside the particle pool; lowest quality tier renders
+- touch: steering with one thumb while the other brakes, autofire, swapped sides, every menu without keys; title, options,
+  pause and game over fit down to 568x320; turning the phone upright pauses
 - game over, high score, return to the logo; the game runs with `localStorage` or the Gamepad API blocked
 - a 150-second unattended run across seven-plus levels stays healthy
 
@@ -169,12 +210,14 @@ Not verifiable in the headless environment, to be confirmed by playing:
 
 - [ ] gamepad inside the artifact frame (the sandbox may block the Gamepad API; keyboard always works)
 - [ ] frame rate and automatic quality steps on real hardware
+- [ ] frame rate, heat and feel of the touch controls on real phones
 - [ ] readability at full effect density, and overall balance
 - [ ] how it sounds
 
 ## Known limits
 
-- Desktop only: keyboard or gamepad required.
+- iPhones have no fullscreen for web pages, and their mute switch also silences the game.
+- Phones have to be held sideways.
 - The high score lives in the browser's local storage, per viewer; it can be lost.
 - Audio unlocks on the first key press or click. A gamepad button alone does not count as a user
   gesture in most browsers.
@@ -183,4 +226,5 @@ Not verifiable in the headless environment, to be confirmed by playing:
 
 ## Licence
 
-Apache License 2.0, see [LICENSE](LICENSE).
+Apache License 2.0, see [LICENSE](LICENSE). `src/fsr.js` is ported from AMD FidelityFX Super Resolution 1.0
+([MIT](licenses/FSR1-LICENSE.txt)).

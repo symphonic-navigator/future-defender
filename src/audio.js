@@ -222,6 +222,8 @@ export function createAudio() {
         return false;
       }
     },
+    /** Silence while the page is out of sight; false brings the sound back, at the latest with the next touch. */
+    sleep(on) { if (ctx) (on ? ctx.suspend() : ctx.resume()).catch(() => {}); },
 
     sfx(name) {
       if (!ready() || muted) return;

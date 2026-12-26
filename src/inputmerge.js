@@ -1,4 +1,4 @@
-// Pure: merge keyboard and gamepad into one input state.
+// Pure: merge keyboard, gamepad and touch controls into one input state.
 const DEAD = 0.18;
 const TRIGGER = 0.3;
 
@@ -15,9 +15,10 @@ const clamp1 = (v) => Math.max(-1, Math.min(1, v));
 /**
  * @param {Set<string>} keys KeyboardEvent.code values currently held
  * @param {{axes:number[],buttons:{pressed:boolean,value:number}[]}|null} pad standard-mapping gamepad
+ * @param {{x:number,y:number,fire:boolean,boost:boolean,brake:boolean}|null} touch the on-screen controls, y positive is up
  * @returns {{x:number,y:number,fire:boolean,boost:boolean,brake:boolean,pause:boolean,mute:boolean}} y positive is up
  */
-export function mergeInput(keys, pad) {
+export function mergeInput(keys, pad, touch = null) {
   let x = 0, y = 0, fire = false, pause = false, boost = false, brake = false;
   if (keys.has('KeyD') || keys.has('ArrowRight')) x += 1;
   if (keys.has('KeyA') || keys.has('ArrowLeft')) x -= 1;
@@ -42,6 +43,11 @@ export function mergeInput(keys, pad) {
     pause = pause || pressed(b[9]);
     boost = boost || pressed(b[1]) || pressed(b[2]);   // B or X; A stays fire
     brake = brake || value(b[6]) > TRIGGER || pressed(b[6]);   // L2
+  }
+
+  if (touch) {
+    x += touch.x; y += touch.y;
+    fire = fire || touch.fire; boost = boost || touch.boost; brake = brake || touch.brake;
   }
 
   x = clamp1(x); y = clamp1(y);
