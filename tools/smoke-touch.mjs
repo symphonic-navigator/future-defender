@@ -169,6 +169,10 @@ try {
 
   // ---------------------------------------------------------------- turning the phone, changing the device
   await fd(() => __fd.startRun(1, { empty: true }));
+  check('starting by tap went fullscreen', await fd(() => !!document.fullscreenElement));
+  await fd(() => document.exitFullscreen());   // the browser refuses to resize a fullscreen window
+  check('leaving fullscreen in flight pauses', await until(() => !document.fullscreenElement && __fd.state === 'pause'));
+  await fd(() => __fd.setState('play'));
   await page.setViewportSize({ width: 390, height: 844 });
   check('held upright the game pauses and asks to turn the phone', await until(() => __fd.state === 'pause') && await visible('#rotate'));
   await page.setViewportSize({ width: 844, height: 390 });
