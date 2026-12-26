@@ -34,6 +34,7 @@ fs.writeFileSync(path.join(WEB, 'index.html'), releasePage(read('index.html'), {
 fs.copyFileSync(path.join(ROOT, 'LICENSE'), path.join(WEB, 'LICENSE.txt'));
 fs.writeFileSync(path.join(WEB, 'THIRD-PARTY-LICENSES.txt'), [
   ['three.js', 'node_modules/three/LICENSE'],
+  ['AMD FidelityFX Super Resolution 1.0 (src/fsr.js)', 'licenses/FSR1-LICENSE.txt'],
   ['Orbitron (font)', 'node_modules/@fontsource/orbitron/LICENSE'],
   ['Press Start 2P (font)', 'node_modules/@fontsource/press-start-2p/LICENSE'],
 ].map(([name, file]) => `${name}\n${'='.repeat(name.length)}\n\n${read(file).trim()}\n`).join('\n\n'));

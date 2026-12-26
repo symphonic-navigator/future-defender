@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [smoke, 'smoke:dist']
+        target: [smoke, 'smoke:dist', 'smoke:touch', 'smoke:touch:dist']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

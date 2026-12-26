@@ -68,3 +68,12 @@ test('brake: Left Shift or L2', () => {
   assert.equal(mergeInput(new Set(), l2).brake, true);
   assert.equal(mergeInput(new Set(), null).brake, false);
 });
+
+test('touch controls merge like another gamepad', () => {
+  const idle = { x: 0, y: 0, fire: false, boost: false, brake: false };
+  const s = mergeInput(new Set(), null, { ...idle, x: 0.4, y: -0.3, fire: true, brake: true });
+  assert.ok(near(s.x, 0.4) && near(s.y, -0.3)); assert.equal(s.fire, true); assert.equal(s.brake, true); assert.equal(s.boost, false);
+  assert.equal(mergeInput(new Set(), null, { ...idle, boost: true }).boost, true);
+  assert.equal(mergeInput(new Set(['KeyD']), pad([1, 0]), { ...idle, x: 1 }).x, 1);
+  assert.equal(mergeInput(new Set(['Space']), null, idle).fire, true);
+});

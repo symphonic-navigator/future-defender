@@ -152,8 +152,8 @@ export function createTitle(renderer, audio) {
     g.fillStyle = SCREEN; g.fillRect(SX, SY, 256, 192);
     lines = visibleLines();
     lines.forEach((l, i) => drawText(l, 0, 1 + i, INK));
-    if (phase === 'boot' && typed >= cmd.length && Math.floor(clock * 2) % 2 === 0) drawText('PRESS ANY KEY', 14, HINT_ROW, '#ffffff');
-    drawText('KEYBOARD OR GAMEPAD REQUIRED', 7, HINT_ROW + 2, '#8c8cf0');
+    if (phase === 'boot' && typed >= cmd.length && Math.floor(clock * 2) % 2 === 0) drawText(title.touch ? 'TAP THE SCREEN' : 'PRESS ANY KEY', 14, HINT_ROW, '#ffffff');
+    drawText('KEYBOARD, GAMEPAD OR TOUCH', 8, HINT_ROW + 2, '#8c8cf0');
   }
 
   function shatter() {
@@ -219,6 +219,8 @@ export function createTitle(renderer, audio) {
   const title = {
     /** Called once when the logo is fully assembled. */
     onLogo: null,
+    /** The player uses a touch screen: the prompts say so. */
+    touch: false,
     get phase() { return phase; },
     /** True while the CRT shader is doing anything. */
     crtActive: () => uniforms.uCrt.value > 0.01,

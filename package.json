@@ -7,8 +7,10 @@
   "scripts": {
     "test": "node --test tests/*.test.js",
     "smoke": "node tools/smoke.mjs",
+    "smoke:touch": "node tools/smoke-touch.mjs",
     "build": "node tools/build.mjs",
-    "smoke:dist": "node tools/smoke.mjs --dist"
+    "smoke:dist": "node tools/smoke.mjs --dist",
+    "smoke:touch:dist": "node tools/smoke-touch.mjs --dist"
   },
   "devDependencies": {
     "@fontsource/orbitron": "5.3.1",
