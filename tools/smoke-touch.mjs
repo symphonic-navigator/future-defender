@@ -1,22 +1,7 @@
 // Headless smoke test of the phone side: touch controls, menus without keys, small screens, FSR.
 // Fingers are real touch events from the browser's debugging protocol, so several can be down at once.
+import { hand, phone } from 'kosmotron/smoke';
 import { check, finish, open, shot } from './smokekit.mjs';
-
-const phone = (width, height, more = {}) => ({ viewport: { width, height }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, ...more });
-
-/** Fingers on the page: down/move/up by name. */
-async function hand(page) {
-  const cdp = await page.context().newCDPSession(page);
-  const down = new Map();
-  const ids = new Map();
-  const points = (names) => names.map((name) => ({ ...down.get(name), id: ids.get(name) }));
-  const send = (type, names = [...down.keys()]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points(names) });
-  return {
-    async down(name, x, y) { if (!ids.has(name)) ids.set(name, ids.size + 1); down.set(name, { x, y }); await send('touchStart'); },
-    async move(name, x, y) { down.set(name, { x, y }); await send('touchMove'); },
-    async up(name) { await send('touchEnd', [name]); down.delete(name); },   // the points of a touchEnd are the fingers that lift
-  };
-}
 
 try {
   let { page, errors } = await open(null, phone(844, 390));
@@ -68,7 +53,7 @@ try {
   await page.locator('[data-option="graphics"]').tap(); await page.locator('[data-option="graphics"]').tap();
   check('graphics LOW renders at half resolution', await fd(() => { const i = __fd.fx.info(); return i.tier === 4 && i.scene[0] * 2 === i.canvas[0]; }));
   await page.locator('[data-option="graphics"]').tap();
-  check('the frame rate shows', await until(() => /FPS/.test(document.getElementById('fps').textContent)));
+  check('the frame rate shows', await until(() => /FPS/.test(document.querySelector('.kosmotron-fps')?.textContent)));
   await page.locator('[data-option="fps"]').tap();
   await button('options-close');
   await page.waitForTimeout(400);

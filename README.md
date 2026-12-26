@@ -88,26 +88,20 @@ The controls follow whatever is being used: a key press or a gamepad button hide
 - Three sectors alternate: Metro, Wasteland, Ocean.
 - Everything that can kill you is drawn in one reserved hot-pink signal colour, on top of all effects.
 
-## Resolution and FSR
+## Kosmotron
 
-The canvas always has the full resolution (up to 2 device pixels per CSS pixel; phones and tablets at most 2.5 million
-pixels). When frames take too long, only the scene and its bloom are drawn smaller, and **FSR 1** (`src/fsr.js`, taken over
-from [Seraphfall](https://github.com/symphonic-navigator/seraphfall)) brings the picture back up:
+The picture, the controls, the synth, the saved options, the release build and the browser test kit come from
+[Kosmotron](https://github.com/symphonic-navigator/kosmotron), the shared library of the Tidesson Communications games, which
+grew out of this one. What stays here is the game: rules, sectors, enemies, particles, songs, HUD and title.
 
-| Tier | Render scale | Bloom | Particles | |
-|------|--------------|-------|-----------|-|
-| 0 | 100 % | full | full | desktops start here; `GRAPHICS: HIGH` |
-| 1 | 77 % | full | full | best tier phones and tablets climb to |
-| 2 | 67 % | half size | full | phones and tablets start here; `GRAPHICS: MEDIUM` |
-| 3 | 59 % | half size | half | |
-| 4 | 50 % | off | half | `GRAPHICS: LOW` |
+Its README describes the quality tiers and FSR. This game adds one thing to them: from tier 3 on, half the particles.
+In one frozen frame the contrast between neighbouring pixels, relative to 100 %, was 0.96 with FSR and 0.83 without at tier 2.
 
-- FSR needs an antialiased source, so the scene is drawn with 4x MSAA below 100 %.
-- The bloom's blur levels are weighted by its size, so the glow stays about as wide at every tier.
-- If even tier 4 is no faster, something else is the limit (a battery saver at 30 Hz, for example), and the better picture
-  comes back.
-- `?up=smooth` replaces FSR by plain bilinear scaling, to compare. In one frozen frame the contrast between neighbouring
-  pixels, relative to 100 %, was 0.96 with FSR and 0.83 without at tier 2.
+`package.json` pins an exact commit. To move to a newer one:
+
+```bash
+npm install --save-exact "github:symphonic-navigator/kosmotron#<commit or tag>"
+```
 
 ## Project layout
 
@@ -119,32 +113,22 @@ src/
   trackgen.js         endless section generator               (pure)
   collide.js          bands and box tests                     (pure)
   pickupstate.js      pickup timers, stacking, drop roll      (pure)
-  inputmerge.js       keyboard + gamepad + touch -> one input (pure)
-  touchmath.js        layout and stick geometry for touch     (pure)
-  quality.js          frame-time governor                     (pure)
-  highscore.js        guarded high-score storage              (pure)
-  settings.js         guarded audio and options storage       (pure)
-  timestep.js         display frame -> simulation steps       (pure)
-  gfx.js              geometry and material helpers
+  gfx.js              material and draw order of deadly things
   main.js             boot, state machine, fixed-step loop
-  input.js            listeners and gamepad polling
-  touch.js            on-screen stick and buttons
+  controls.js         keys, buttons and options
   player.js           ship, movement, banking, shots, lives
   world.js            sky, ground, sections, collision
   enemies.js          enemies, their shots, flak
   pickups.js          pickups as world objects
-  fx.js               GPU particles, rings, shake, bloom
-  fsr.js              FSR 1 upscaling, last pass of the picture
-  audio.js            Web Audio synth and music
+  fx.js               GPU particles, rings, shake, flash
+  audio.js            songs and the game's own sounds
   hud.js              DOM HUD
   title.js            Kosmotron 16 boot, CRT shader, logo
 tests/                node --test, one file per pure module
 tools/build.mjs       release build: bundled game and ZIP for itch.io
-tools/release.mjs     release page and version-tag check      (pure)
 tools/smoke.mjs       headless-browser smoke test
 tools/smoke-touch.mjs the same for phones: touch, menus, small screens, FSR
-tools/smokekit.mjs    shared by both smoke tests
-licenses/             licence of the FSR port
+tools/smokekit.mjs    Kosmotron's test kit, set up for this game
 .github/workflows/    CI: tests, ZIP, GitHub release per version tag
 docs/superpowers/     design spec and implementation plan
 ```
@@ -164,8 +148,9 @@ npm run smoke:touch # phone side: real multi-touch events on emulated phones and
 npm run smoke:dist  # the same smoke tests against the release build, also smoke:touch:dist
 ```
 
-Development needs no build step. The development page loads three.js 0.170.0 from jsDelivr through an import map; the smoke
-test maps that URL to `node_modules/three`. To play locally, serve the folder with any static file server.
+Development needs no build step. The development page loads three.js and Kosmotron from `node_modules` through an import map,
+so run `npm install` first. To play locally, use `npm start` (add `-- --lan` to open it on a phone in the same network) or any
+static file server.
 
 `window.__fd` is the debug handle (`__fd.startRun(seed, opts)`, `__fd.warp(section)`, `__fd.collect(kind)`,
 `__fd.step(seconds)` ...). It is what the smoke test drives.
@@ -226,5 +211,5 @@ Not verifiable in the headless environment, to be confirmed by playing:
 
 ## Licence
 
-Apache License 2.0, see [LICENSE](LICENSE). `src/fsr.js` is ported from AMD FidelityFX Super Resolution 1.0
-([MIT](licenses/FSR1-LICENSE.txt)).
+Apache License 2.0, see [LICENSE](LICENSE). Kosmotron is under the Mozilla Public License 2.0; the release contains its licence and
+those of three.js, FSR and the fonts.

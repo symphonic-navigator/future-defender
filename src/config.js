@@ -154,33 +154,6 @@ export const CONFIG = deepFreeze({
   maxParticles: 40000,
   maxRings: 28,
 
-  // --- resolution ----------------------------------------------------------
-  maxPixelRatio: 2,
-  handheldMaxPixels: 2.5e6,    // phones and tablets: the canvas never gets more pixels than this
-  // FSR: sharpening in stops (0 = strongest, 2 = nearly none) at 60 % and at 85 % render scale; antialiasing of its source
-  fsr: { sharp60: 0.65, sharp85: 1.3, samples: 4 },
-
-  // --- touch controls ------------------------------------------------------
-  touch: {
-    radius: 0.115,             // button radius as a share of the shorter screen side ...
-    minRadius: 36, maxRadius: 62,   // ... within these limits (CSS pixels)
-    margin: 16,                // distance from the screen edge or the notch
-    deadZone: 0.1,
-    slop: 1.5,                 // a button still reacts this far out, in button radii
-    sizes: { S: 0.85, M: 1, L: 1.2 },
-    travel: { LOW: 1.3, MEDIUM: 1, HIGH: 0.72 },   // thumb travel to full deflection, by sensitivity
-  },
-
-  // --- quality governor ----------------------------------------------------
-  handheldStartTier: 2,        // phones and tablets start here ...
-  handheldBestTier: 1,         // ... and never climb above this: full resolution only costs battery and heat
-  slowFrameMs: 20,
-  fastFrameMs: 18,             // just above a 60 Hz frame: vsync hides any headroom, so on-time counts as good
-  slowFramesToStepDown: 90,
-  cappedFrameShare: 0.9,       // if the cheapest tier still takes this share of the frame time, the picture is not the limit
-  fastFramesToStepUp: 600,
-  fastFramesToStepUpMax: 9600, // the wait doubles each time a better tier proves too heavy
-
   // --- colours -------------------------------------------------------------
   signalColor: 0xff1a6e,                       // reserved for things that kill you
   bandColors: [0xffb000, 0x3cff7a, 0x2ee6ff, 0xa97bff],
