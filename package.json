@@ -23,6 +23,6 @@
   },
   "homepage": "https://symphonic-navigator.itch.io/future-defender",
   "dependencies": {
-    "kosmotron": "github:symphonic-navigator/kosmotron#0349acc397b61719233aeaed38f19400732d3c07"
+    "kosmotron": "github:symphonic-navigator/kosmotron#30a6f70dbc9b6f12fd03884e8f6de28baeaa59d8"
   }
 }
