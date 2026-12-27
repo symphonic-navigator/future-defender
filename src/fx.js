@@ -1,14 +1,9 @@
-// Effects: GPU particle pool, shockwave rings, screen shake and flash, bloom and quality tiers.
+// Effects: GPU particle pool, shockwave rings, screen shake and flash, and the picture they end up in.
 // Particles are written once at spawn; the vertex shader computes their whole flight.
 // No effect here ever uses CONFIG.signalColor: that colour is reserved for things that kill you.
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createPipeline } from 'kosmotron';
 import { CONFIG } from './config.js';
-import { FsrPass } from './fsr.js';
-import { QUALITY_TIERS, bloomFactors } from './quality.js';
 import { PARTICLE_ORDER } from './gfx.js';
 
 const N = CONFIG.maxParticles;
@@ -46,14 +41,6 @@ void main() {
 
 const rnd = Math.random;
 const sym = () => rnd() * 2 - 1;
-
-/** Antialiasing samples the scene's half-float target can have on this graphics chip, up to the wanted number. */
-function sceneSamples(gl) {
-  try {
-    const all = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES);
-    return Math.max(0, ...Array.from(all ?? []).filter((n) => n <= CONFIG.fsr.samples));
-  } catch { return 0; }
-}
 
 /** @param {{handheld?: boolean}} options handheld: a phone or tablet, whose canvas is kept to a sensible number of pixels */
 export function createFx(scene, renderer, camera, { handheld = false } = {}) {
@@ -125,45 +112,11 @@ export function createFx(scene, renderer, camera, { handheld = false } = {}) {
   const flashEl = document.getElementById('flash');
   let shake = 0, flash = 0;
 
-  // ---------------------------------------------------------------- composer
-  // The scene and the bloom are drawn at the tier's render scale into `sceneTarget`; the display-encoded result goes to
-  // `outTarget`, and FSR brings it to the canvas, which always keeps its full resolution. At scale 1 the last step is skipped.
-  const composer = new EffectComposer(renderer);
-  const sceneTarget = composer.renderTarget2, outTarget = composer.renderTarget1;
-  composer.setPixelRatio(1);   // sizes are given in whole pixels: FSR addresses them one by one
-  sceneTarget.resolveDepthBuffer = false;
-  outTarget.texture.type = THREE.UnsignedByteType; outTarget.depthBuffer = false;
-  composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.45, 0.88);
-  composer.addPass(bloom);
-  composer.addPass(new OutputPass());
-  const fsr = new FsrPass();
-  composer.addPass(fsr);
-  const maxSamples = sceneSamples(renderer.getContext());
-  let tier = 0, width = 1, height = 1;
-
-  /** Pixels of the canvas per CSS pixel. */
-  function canvasRatio(w, h) {
-    const ratio = Math.min(window.devicePixelRatio || 1, CONFIG.maxPixelRatio);
-    return handheld ? Math.min(ratio, Math.max(1, Math.sqrt(CONFIG.handheldMaxPixels / (w * h)))) : ratio;
-  }
-
+  // ---------------------------------------------------------------- the picture
+  const pipeline = createPipeline(renderer, scene, camera, { handheld });
   function resize(w, h) {
-    width = w; height = h;
-    const t = QUALITY_TIERS[tier];
-    const full = canvasRatio(w, h), ratio = full * t.renderScale;
-    renderer.setPixelRatio(full);
-    renderer.setSize(w, h, false);
-    fsr.enabled = t.renderScale < 1;
-    if (fsr.enabled) fsr.setOutput(renderer.domElement.width, renderer.domElement.height); else fsr.release();
-    // FSR 1 sharpens the edges it finds, so its source has to be antialiased
-    const samples = fsr.enabled ? maxSamples : 0;
-    if (sceneTarget.samples !== samples) { sceneTarget.samples = samples; sceneTarget.dispose(); }
-    composer.setSize(Math.max(1, Math.round(w * ratio)), Math.max(1, Math.round(h * ratio)));
-    bloom.compositeMaterial.uniforms.bloomFactors.value = bloomFactors(t.renderScale * t.bloomScale, bloom.radius);
-    bloom.resolution.set(w * ratio * t.bloomScale, h * ratio * t.bloomScale);
-    bloom.setSize(w * ratio * t.bloomScale, h * ratio * t.bloomScale);
-    uniforms.uScale.value = (h * ratio) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+    pipeline.resize(w, h);
+    uniforms.uScale.value = pipeline.sceneHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
   }
 
   const fx = {
@@ -261,14 +214,11 @@ export function createFx(scene, renderer, camera, { handheld = false } = {}) {
     flash(amount) { flash = Math.min(1, Math.max(flash, amount)); },
 
     applyQuality(level) {
-      tier = Math.max(0, Math.min(QUALITY_TIERS.length - 1, level));
-      const t = QUALITY_TIERS[tier];
-      bloom.enabled = t.bloom;
-      budget = t.particles;
-      resize(width, height);
+      budget = pipeline.setTier(level).particles;
+      resize(window.innerWidth, window.innerHeight);
     },
-    bloomEnabled: () => bloom.enabled,
-    qualityTier: () => tier,
+    bloomEnabled: pipeline.bloomEnabled,
+    qualityTier: () => pipeline.tier,
     resize,
 
     /** Number of particles currently alive (scans the pool; for tests and debugging). */
@@ -307,19 +257,10 @@ export function createFx(scene, renderer, camera, { handheld = false } = {}) {
       }
     },
 
-    /** Render the scene through the composer (bloom unless the quality tier turned it off). */
-    render() {
-      upload();
-      composer.readBuffer = sceneTarget; composer.writeBuffer = outTarget;   // the passes swap them; every frame starts the same
-      composer.render();
-    },
-    /** 'fsr' or 'smooth' (plain bilinear, to compare). */
-    setUpscaler(kind) { fsr.kind = kind === 'smooth' ? 'smooth' : 'fsr'; },
-    /** Sizes in pixels and how the picture gets onto the canvas, for the frame-rate display and the tests. */
-    info: () => ({
-      scene: [sceneTarget.width, sceneTarget.height], canvas: [renderer.domElement.width, renderer.domElement.height],
-      upscaler: fsr.enabled ? fsr.kind : 'native', samples: sceneTarget.samples, tier,
-    }),
+    /** Render the scene with bloom, at the size of the quality tier. */
+    render() { upload(); pipeline.render(); },
+    setUpscaler: pipeline.setUpscaler,
+    info: pipeline.info,
     time: () => time,
   };
 

@@ -2,7 +2,7 @@
 // The touch controls have a test of their own, smoke-touch.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
-import { CDN, DIST, PROJECT, URL_, browser, check, finish, open, shot } from './smokekit.mjs';
+import { DIST, PROJECT, check, finish, open, portal as portalAddress, shot } from './smokekit.mjs';
 
 const fd = (page, fn, arg) => page.evaluate(fn, arg);
 
@@ -232,7 +232,7 @@ try {
     await page.waitForTimeout(450);
     await page.keyboard.press('Escape');
   }
-  check('confirming goes to the main menu, with the title theme', await until(() => __fd.state === 'title' && __fd.audio.music.mood === 'title'));
+  check('confirming goes to the main menu, with the title theme', await until(() => __fd.state === 'title' && __fd.audio.music.song === 'title'));
   await fd(page, () => __fd.startRun(1, { empty: true }));
   await fd(page, (H) => { __fd.manual = true; __fd.startRun(1, { empty: true }); __fd.player.lives = 1; __fd.pickupState.absorbHit(true); __fd.player.teleport(0, 2.5 * H); __fd.spawn('drone', 6, 2, 0); __fd.step(0.5); __fd.frame(16); }, H);
   check('losing the last life ends the game', await fd(page, () => __fd.state) === 'gameover');
@@ -301,7 +301,7 @@ try {
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit5' }));
     const open = document.getElementById('debug').classList.contains('show');
     __fd.step(0.2);
-    return { open, biome: __fd.world.biome, boss: !!__fd.enemies.boss(), phase: __fd.interlude.phase, cheated: __fd.G.cheated, music: __fd.audio.music.mood };
+    return { open, biome: __fd.world.biome, boss: !!__fd.enemies.boss(), phase: __fd.interlude.phase, cheated: __fd.G.cheated, music: __fd.audio.music.song };
   }).catch((e) => String(e));
   if (!DIST) check('debug menu: "Boss now" jumps into deep space with the boss, and marks the run as cheated',
     k && !k.open && k.biome === 'space' && k.boss && k.phase === 'boss' && k.cheated && k.music === 'boss', JSON.stringify(k));
@@ -339,10 +339,10 @@ try {
     __fd.startRun(3, { empty: true }); __fd.warp(3); __fd.step(0.2);
     __fd.showDebug(true); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
     const banner = document.getElementById('banner').textContent;
-    __fd.step(6); const full = __fd.world.weatherAmount; const stormMusic = __fd.audio.music.mood;
+    __fd.step(6); const full = __fd.world.weatherAmount; const stormMusic = __fd.audio.music.song;
     __fd.step(20); const after = __fd.world.weatherAmount;
     __fd.frame(16);
-    return { banner, full, after, stormMusic, afterMusic: __fd.audio.music.mood };
+    return { banner, full, after, stormMusic, afterMusic: __fd.audio.music.song };
   }).catch((e) => String(e));
   check('weather: announced, rolls in to full strength, then clears again', k && /SANDSTORM INCOMING/.test(k.banner) && k.full > 0.99 && k.after === 0 && k.stormMusic === 'storm' && k.afterMusic === 'normal', JSON.stringify(k));
 
@@ -381,7 +381,7 @@ try {
     // fly from the last ocean section into deep space for real, so the gate starts the interlude
     __fd.warp(8);
     let guard = 0; while (__fd.world.biome !== 'space' && guard++ < 4000) __fd.step(0.05);
-    const entered = { biome: __fd.world.biome, phase: __fd.interlude.phase, music: (__fd.step(0.05), __fd.audio.music.mood) };
+    const entered = { biome: __fd.world.biome, phase: __fd.interlude.phase, music: (__fd.step(0.05), __fd.audio.music.song) };
     __fd.step(5);
     const waves = __fd.enemies.activeCount();
     for (let i = 0; i < __fd.interlude.goal; i++) __fd.interlude.onKill('drone');
@@ -393,7 +393,7 @@ try {
     guard = 0; while (__fd.interlude.phase === 'boss' && guard++ < 400) { const b = __fd.enemies.boss(); if (b) __fd.player.teleport(b.x, b.y); __fd.step(0.05); }
     window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' }));
     __fd.step(0.05);
-    const won = { phase: __fd.interlude.phase, weapon: __fd.pickupState.weapon, kept: __fd.pickupState.weaponKept, jump: __fd.jumping, music: __fd.audio.music.mood };
+    const won = { phase: __fd.interlude.phase, weapon: __fd.pickupState.weapon, kept: __fd.pickupState.weaponKept, jump: __fd.jumping, music: __fd.audio.music.song };
     guard = 0; while (__fd.world.biome === 'space' && guard++ < 4000) __fd.step(0.05);
     const out = { biome: __fd.world.biome, phase: __fd.interlude.phase, speed: __fd.player.speed, normal: __fd.rules.speedForLevel(__fd.world.level), kept: __fd.pickupState.weaponKept };
     __fd.frame(16);
@@ -453,10 +453,7 @@ try {
   await first.page.close();
 
   // ---------------------------------------------------------------- embedded like on itch.io
-  const portal = await browser.newPage({ viewport: { width: 1100, height: 700 } });
-  await portal.route(`${CDN}**`, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: fs.readFileSync(path.join(PROJECT, 'node_modules/three', route.request().url().slice(CDN.length))) }));
-  await portal.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
-  await portal.goto(URL_.replace('127.0.0.1', 'localhost') + 'portal');
+  const { page: portal } = await open(null, { viewport: { width: 1100, height: 700 } }, portalAddress);
   const frame = await (await portal.waitForSelector('iframe')).contentFrame();
   await frame.waitForFunction(() => window.__fd && window.__fd.ready, null, { timeout: 15000 });
   await portal.mouse.click(300, 300);

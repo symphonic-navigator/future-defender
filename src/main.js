@@ -1,10 +1,12 @@
 // Future Defender: boot, state machine, fixed-timestep loop, and the glue between the modules.
 import * as THREE from 'three';
+import {
+  HANDHELD_QUALITY, MAX_VOLUME, QUALITY_TIERS, createAudio, createFpsMeter, createHighScore, createInput, createOptions, createQuality, createStore,
+  createTouch, createVolume, goFullscreen, isEmbedded, isHandheld, isRelease, splitFrame,
+} from 'kosmotron';
 import { CONFIG } from './config.js';
 import * as rules from './rules.js';
 import { makeRng, ROUND } from './trackgen.js';
-import { VOLUME_KEYS, createInput } from './input.js';
-import { createTouch } from './touch.js';
 import { createPlayer } from './player.js';
 import { createWorld } from './world.js';
 import { createEnemies } from './enemies.js';
@@ -12,26 +14,24 @@ import { createPickups } from './pickups.js';
 import { createInterlude } from './interlude.js';
 import { createChain } from './chain.js';
 import { bragHash, bragText, readBrag } from './brag.js';
-import { splitFrame } from './timestep.js';
-import { MAX_VOLUME, changeVolume, loadAudioSettings, loadOptions, nextOption, saveAudioSettings, saveOptions } from './settings.js';
+import { ACTIONS, OPTIONS, TOUCH_BUTTONS, UTILITY_KEYS, VOLUME_KEYS, touchButtons } from './controls.js';
 import { createPickupState, rollDrop } from './pickupstate.js';
 import { createFx } from './fx.js';
-import { QUALITY_TIERS, createQuality } from './quality.js';
-import { createAudio } from './audio.js';
+import { SONGS, sfx, tempoForLevel } from './audio.js';
 import { createHud } from './hud.js';
 import { createTitle } from './title.js';
-import { loadHighScore, saveHighScore } from './highscore.js';
 
-const storage = () => { try { return window.localStorage; } catch { return null; } };
+const store = createStore('future-defender');
+const highScore = createHighScore(store);
 const rad = THREE.MathUtils.degToRad;
 const clamp = THREE.MathUtils.clamp;
 
-// The release build fills these in (tools/build.mjs); in the sources they are empty.
-const RELEASE = document.documentElement.hasAttribute('data-release');
-const PAGE_URL = document.querySelector('meta[name="fd-page"]')?.content ?? '';
-const EMBEDDED = window.top !== window.self;
+const RELEASE = isRelease();
+// The release build fills this in; in the sources it is empty.
+const PAGE_URL = document.querySelector('meta[name="game-page"]')?.content ?? '';
+const EMBEDDED = isEmbedded();
 // A phone or tablet: a finger is the main pointer. Decides the graphics; the controls follow whatever is being used.
-const HANDHELD = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+const HANDHELD = isHandheld();
 
 // ---------------------------------------------------------------- setup
 const canvas = document.getElementById('game');
@@ -41,8 +41,8 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(CONFIG.cameraFov, 16 / 9, 0.5, 900);
 camera.rotation.order = 'YXZ';
 
-const input = createInput(window);
-const audio = createAudio();
+const input = createInput({ actions: ACTIONS, utility: UTILITY_KEYS, capture: ['Enter', 'F2'] });
+const audio = createAudio({ sfx, songs: SONGS });
 const hud = createHud(document);
 const world = createWorld(scene);
 const player = createPlayer(scene);
@@ -54,13 +54,13 @@ const spawnEnemy = (sp) => { chain.add(sp.group, sp.groupSize); return enemies.s
 const interlude = createInterlude({ rng: () => G.rng(), spawn: spawnEnemy });
 const WEAPON_BANNER = { spread: 'SPREAD SHOT', rapid: 'RAPID FIRE' };
 const fx = createFx(scene, renderer, camera, { handheld: HANDHELD });
-const quality = createQuality(HANDHELD ? { start: CONFIG.handheldStartTier, best: CONFIG.handheldBestTier } : {});
+const quality = createQuality(HANDHELD ? HANDHELD_QUALITY : {});
 const title = createTitle(renderer, audio);
 
 const G = {
   state: 'boot',            // 'boot' | 'title' | 'play' | 'pause' | 'gameover'
   score: 0,
-  highScore: loadHighScore(storage()),
+  highScore: highScore.best,
   seed: 1,
   opts: {},
   rng: makeRng(1),
@@ -86,7 +86,6 @@ const G = {
 };
 const debug = { kills: [], rowHits: 0, structHits: 0, invincible: false, get shotsFired() { return player.shotsFired; } };
 const cam = { x: 0, y: 20, follow: CONFIG.cameraFollowX, baseFov: CONFIG.cameraFov, pull: 0 };
-const prev = { fire: false, pause: false, mute: false };
 let lastAny = 0, lastGesture = 0, lastClick = 0, lastTap = 0;
 
 const PICKUP_BANNERS = { spread: 'SPREAD SHOT', rapid: 'RAPID FIRE', shield: 'SHIELD', bomb: 'SMART BOMB', life: 'EXTRA SHIP' };
@@ -103,7 +102,7 @@ function setState(s) {
   hud.showTitle(s === 'title', G.highScore);
   if (s !== 'gameover') hud.showGameOver(null);
   if (s === 'play') { audio.music.setVolume(0.42); audio.music.resume(); }
-  else if (s === 'title') { G.mood = 'title'; audio.music.setMood('title'); audio.music.setLevel(-4); audio.music.setVolume(0.26); audio.music.resume(); }
+  else if (s === 'title') { G.mood = 'title'; audio.music.setSong('title'); audio.music.setTempo(tempoForLevel(0)); audio.music.setVolume(0.26); audio.music.resume(); }
   else audio.music.stop();
 }
 
@@ -112,10 +111,10 @@ function startRun(seed = ((Date.now() % 2147483647) ^ Math.floor(Math.random() *
   G.rng = makeRng((seed ^ 0x9e3779b9) >>> 0);
   G.sinceDrop = CONFIG.dropMinGap * 0.5;
   debug.invincible = !!opts.invincible; debug.kills.length = 0; debug.rowHits = 0; debug.structHits = 0;
-  player.reset(); enemies.reset(); pickups.reset(); pickupState.reset(); fx.reset(); G.shieldFlash = 0; G.jump = false; interlude.stop(); chain.reset(); G.burn = 0; G.burnPoints = 0; G.cruise = rules.speedForLevel(0); G.brake = 0; G.cap = 1; G.brakeLock = false; G.cheated = !!opts.invincible; hud.resetLevel(); stopWeather(); G.mood = 'normal'; audio.music.setMood('normal');
+  player.reset(); enemies.reset(); pickups.reset(); pickupState.reset(); fx.reset(); G.shieldFlash = 0; G.jump = false; interlude.stop(); chain.reset(); G.burn = 0; G.burnPoints = 0; G.cruise = rules.speedForLevel(0); G.brake = 0; G.cap = 1; G.brakeLock = false; G.cheated = !!opts.invincible; hud.resetLevel(); stopWeather(); G.mood = 'normal'; audio.music.setSong('normal');
   world.reset(seed, 0, opts);
   cam.x = 0; cam.y = player.position.y * CONFIG.cameraHeightFollow + CONFIG.cameraUp;
-  audio.music.setLevel(0); audio.music.start();
+  audio.music.setTempo(tempoForLevel(0)); audio.music.start();
   setState('play');
   hud.banner('GET READY');
 }
@@ -140,14 +139,14 @@ function toTitle() {
 
 /** Leave a run from the pause menu: a better score still counts, unless cheats were on. */
 function quitToTitle() {
-  if (G.score > G.highScore && !G.cheated) { G.highScore = G.score; saveHighScore(storage(), G.score); }
+  if (!G.cheated && highScore.submit(G.score)) G.highScore = highScore.best;
   if (G.score > 0 && !G.cheated) G.lastRun = { score: G.score, level: world.level, date: new Date() };
   toTitle();
 }
 
 function gameOver() {
-  const isNew = G.score > G.highScore && !G.cheated;   // cheats never set a high score
-  if (isNew) { G.highScore = G.score; saveHighScore(storage(), G.score); }
+  const isNew = !G.cheated && highScore.submit(G.score);   // cheats never set a high score
+  G.highScore = highScore.best;
   player.visible = false;
   if (!G.cheated) G.lastRun = { score: G.score, level: world.level, date: new Date() };
   setState('gameover');
@@ -379,17 +378,17 @@ function showIncomingBrag() {
 showIncomingBrag();
 
 // ---------------------------------------------------------------- volume
-const audioSettings = loadAudioSettings(storage());
-audio.setMasterVolume(audioSettings.volume); audio.setMuted(audioSettings.muted);
+const volume = createVolume(store, (v) => { audio.setMasterVolume(v.volume); audio.setMuted(v.muted); });
 function audioChanged() {
   drawOptions();
-  saveAudioSettings(storage(), { volume: audio.volume, muted: audio.muted });
-  toast(audio.muted ? 'MUTED' : `VOLUME ${audio.volume} / ${MAX_VOLUME}`);
+  toast(volume.muted ? 'MUTED' : `VOLUME ${volume.volume} / ${MAX_VOLUME}`);
 }
+function setVolume(by) { volume.step(by); audioChanged(); }
+function toggleMute() { volume.toggleMute(); audioChanged(); }
 
 // ---------------------------------------------------------------- touch: controls, buttons, options
-const options = loadOptions(storage());
-const touch = createTouch(document.getElementById('touch'), () => options);
+const savedOptions = createOptions(store, OPTIONS), options = savedOptions.values;
+const touch = createTouch(document.getElementById('touch'), { buttons: TOUCH_BUTTONS, options: () => ({ ...options, buttons: touchButtons(options.autofire) }) });
 const optionsEl = document.getElementById('options');
 let touching = false, optionsOpen = false;
 
@@ -409,7 +408,7 @@ input.setTouch(() => {
 
 const OPTION_TEXT = { swap: (v) => (v ? 'RIGHT' : 'LEFT') };
 function drawOptions() {
-  document.getElementById('opt-volume').textContent = audio.muted ? 'MUTED' : `${audio.volume} / ${MAX_VOLUME}`;
+  document.getElementById('opt-volume').textContent = volume.muted ? 'MUTED' : `${volume.volume} / ${MAX_VOLUME}`;
   for (const el of optionsEl.querySelectorAll('[data-option]')) {
     const name = el.dataset.option, v = options[name];
     el.querySelector('b').textContent = OPTION_TEXT[name]?.(v) ?? (typeof v === 'boolean' ? (v ? 'ON' : 'OFF') : v);
@@ -421,13 +420,11 @@ function showOptions(on) {
   if (on) drawOptions();
 }
 function cycleOption(name) {
-  options[name] = nextOption(name, options[name]);
-  saveOptions(storage(), options);
+  savedOptions.cycle(name);
   if (name === 'graphics') applyGraphics();
-  if (name === 'fps') fpsMeter.reset();
+  if (name === 'fps') fpsMeter.show(options.fps);
   touch.relayout(); drawOptions();
 }
-function setVolume(by) { audio.setMasterVolume(changeVolume(audio.volume, by)); audio.setMuted(false); audioChanged(); }
 
 function askQuit() { G.quitAsk = true; G.stateT = 0; hud.askQuit(true); }
 const BUTTONS = {
@@ -440,7 +437,7 @@ const BUTTONS = {
   option: (el) => cycleOption(el.dataset.option),
   'volume-up': () => setVolume(1),
   'volume-down': () => setVolume(-1),
-  mute: () => { audio.setMuted(!audio.muted); audioChanged(); },
+  mute: toggleMute,
   copy: () => copyBrag(),
 };
 document.addEventListener('click', (e) => {
@@ -451,13 +448,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('contextmenu', (e) => { if (touching) e.preventDefault(); });   // a long press is not a right click
 
-/** Fullscreen and landscape, where the browser allows it (not on an iPhone, nor in every embedding page). */
-async function goFullscreen() {
-  const root = document.documentElement;
-  if (!options.fullscreen || document.fullscreenElement || !root.requestFullscreen) return;
-  try { await root.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation?.lock?.('landscape'); } catch { /* refused */ }
-}
-input.onTap(() => { if (G.state === 'title' && !optionsOpen) goFullscreen(); });
+input.onTap(() => { if (G.state === 'title' && !optionsOpen && options.fullscreen) goFullscreen(); });
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && touching && G.state === 'play') setState('pause'); });
 
 // ---------------------------------------------------------------- graphics
@@ -467,18 +458,8 @@ function applyGraphics() { if (wantedTier() !== fx.qualityTier()) fx.applyQualit
 fx.setUpscaler(new URLSearchParams(location.search).get('up'));   // ?up=smooth: without FSR, to compare
 
 /** The optional line at the bottom: frames per second, the slowest frame, and what is being rendered. */
-const fpsMeter = {
-  el: document.getElementById('fps'), t: 0, n: 0, worst: 0,
-  reset() { this.t = this.n = this.worst = 0; this.el.textContent = ''; },
-  frame(ms) {
-    if (!options.fps) return;
-    this.t += ms; this.n++; this.worst = Math.max(this.worst, ms);
-    if (this.t < 500) return;
-    const i = fx.info();
-    this.el.textContent = `${Math.round((this.n * 1000) / this.t)} FPS · slowest ${Math.round(this.worst)} ms · ${i.scene.join('x')} > ${i.canvas.join('x')} ${i.upscaler.toUpperCase()} · tier ${i.tier}`;
-    this.t = this.n = this.worst = 0;
-  },
-};
+const fpsMeter = createFpsMeter(fx.info);
+fpsMeter.show(options.fps);
 
 window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;   // browser shortcuts: Ctrl+C, Ctrl and minus
@@ -518,7 +499,7 @@ world.onGate = (sec) => {
   const p = player.position;
   fx.burst('gate', p.x, p.y, p.z + 20); audio.sfx('shield'); hud.banner(BIOME_BANNERS[sec.biome] ?? '');
 };
-world.onLevel = (level) => { if (G.state === 'play') audio.music.setLevel(level); };
+world.onLevel = (level) => { if (G.state === 'play') audio.music.setTempo(tempoForLevel(level)); };
 const onPlayerShot = (x, y, z) => { audio.sfx('shot'); fx.burst('muzzle', x, y, z + 3); };
 const onShotBlocked = (x, y, z) => { fx.burst('block', x, y, z - 1.5); };
 
@@ -557,7 +538,7 @@ function tick(dt, inp) {
   tickWeather(dt, onBeat);
   // music follows the drama: storms darken it, the boss turns it phrygian and fast
   const mood = G.jump ? 'jump' : interlude.phase === 'boss' ? 'boss' : world.biome === 'space' ? 'space' : (G.wx.phase === 'warn' || G.wx.phase === 'in' || G.wx.phase === 'hold') ? 'storm' : 'normal';
-  if (mood !== G.mood) { G.mood = mood; audio.music.setMood(mood); }
+  if (mood !== G.mood) { G.mood = mood; audio.music.setSong(mood); }
   // spread and rapid stack: both at once means a fast fan
   player.fireRate = CONFIG.fireRate * (pickupState.has('rapid') ? CONFIG.rapidFactor : 1);
   player.shotPattern = pickupState.has('spread') ? 'spread' : 'single';
@@ -714,9 +695,8 @@ function frame(ms) {
   lastGesture = gestures; lastClick = clicks;
   const taps = input.tapCount(), tapped = taps !== lastTap;
   lastTap = taps;
-  const pauseEdge = inp.pause && !prev.pause, muteEdge = inp.mute && !prev.mute;
-  prev.fire = inp.fire; prev.pause = inp.pause; prev.mute = inp.mute;
-  if (muteEdge) { audio.setMuted(!audio.muted); audioChanged(); }
+  const pauseEdge = inp.pressed.pause;
+  if (inp.pressed.mute) toggleMute();
   G.stateT += dt;
 
   switch (G.state) {

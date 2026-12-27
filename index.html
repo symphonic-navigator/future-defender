@@ -4,20 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Future Defender</title>
-<meta name="fd-page" content="">
+<meta name="game-page" content="">
 <meta name="claude:search" content="Future Defender is an endless behind-the-ship rail shooter in 3D, inspired by the 1982 arcade game Zaxxon and styled like mid-80s TV sci-fi. The player strafes across four altitude bands, shooting air and ground targets while dodging obstacles through Metro, Wasteland and Ocean sectors. Keyboard, gamepad or touch, with pickups, extra ships and a highscore table.">
-<!-- build:cdn (tools/build.mjs replaces this block with bundled files) -->
+<!-- build:dev (the release build replaces this block with bundled files) -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Press+Start+2P&display=swap" rel="stylesheet">
+<link href="node_modules/kosmotron/src/kosmotron.css" rel="stylesheet">
 <script type="importmap">
 {
   "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    "three": "./node_modules/three/build/three.module.js",
+    "three/addons/": "./node_modules/three/examples/jsm/",
+    "kosmotron": "./node_modules/kosmotron/src/index.js"
   }
 }
 </script>
-<!-- /build:cdn -->
+<!-- /build:dev -->
 <style>
   :root {
     --band0: #ffb000; --band1: #3cff7a; --band2: #2ee6ff; --band3: #a97bff;
@@ -162,9 +164,8 @@
   #title-ui td:first-child { color: var(--hot); text-align: right; }
   #title-ui .hi { color: var(--chrome); }
   #title-ui .fine { opacity: .6; font-size: clamp(7px, .85vw, 10px); margin-top: 1vh; }
-  /* ---- touch ---- */
-  .touch-only, .touch .keys-only { display: none !important; }
-  .touch .touch-only { display: revert !important; }
+  [data-version]:not(:empty)::before { content: " \00b7 "; }
+  /* ---- touch: the basics are in kosmotron.css ---- */
   .touch .row.touch-only, .touch #touch-help { display: flex !important; }
   .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
   .btn { pointer-events: auto; touch-action: none; appearance: none; min-height: 44px; min-width: 44px; padding: 0 1.2em; border: 2px solid var(--band2); border-radius: 0;
@@ -176,13 +177,7 @@
 
   #touch { display: none; pointer-events: auto; touch-action: none; }
   .touch[data-state="play"] #touch { display: block; }
-  #touch .insets { position: absolute; visibility: hidden; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-  #touch .stick, #touch .knob, #touch .pad { position: absolute; left: 0; top: 0; border-radius: 50%; pointer-events: none; }
-  #touch .stick { border: 2px solid rgba(46, 230, 255, .45); background: radial-gradient(circle, rgba(46, 230, 255, .04) 40%, rgba(46, 230, 255, .16) 100%); }
-  #touch .knob { background: rgba(207, 230, 255, .32); border: 2px solid rgba(255, 255, 255, .5); }
-  #touch.steering .stick { border-color: rgba(46, 230, 255, .8); } #touch.steering .knob { background: rgba(207, 230, 255, .6); }
-  #touch .pad { display: flex; align-items: center; justify-content: center; border: 2px solid currentColor; background: rgba(5, 2, 15, .35); font-weight: 900; font-style: italic; letter-spacing: .06em; opacity: .8; }
-  #touch .pad.on { opacity: 1; box-shadow: 0 0 22px currentColor, inset 0 0 18px currentColor; }
+  #touch .pad { font-style: italic; }
   #touch .boost { color: #ff9a3c; } #touch .brake { color: #8ad0ff; } #touch .fire { color: var(--band1); }
   #touch-pause { position: absolute; top: max(8px, env(safe-area-inset-top)); left: calc(50% + max(92px, 13vw)); padding: 0; opacity: .75; }
   #touch-pause::before { content: ""; display: block; width: 12px; height: 14px; margin: auto; border: solid currentColor; border-width: 0 4px; }
@@ -207,7 +202,6 @@
   @media (orientation: portrait) { .touch #rotate { display: flex; } }
   #rotate .phone { width: 46px; height: 80px; border: 4px solid var(--band2); border-radius: 8px; margin-bottom: 36px; box-shadow: 0 0 18px var(--band2); animation: turn 2.4s ease-in-out infinite; }
   @keyframes turn { 0%, 25% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
-  #fps { position: fixed; bottom: 4px; left: 0; right: 0; text-align: center; font: 11px/1.4 monospace; color: var(--band1); text-shadow: 1px 1px 0 #000; z-index: 45; pointer-events: none; }
 
   #loadfail { display: none; position: fixed; inset: 0; align-items: center; justify-content: center; padding: 2rem; text-align: center; font-family: var(--pixel-font); font-size: 12px; line-height: 2; color: var(--signal); }
 </style>
@@ -245,14 +239,13 @@
   <div id="horizon"></div>
 </div>
 
-<!-- on-screen controls (src/touch.js); data-controls: fingers here are no taps, data-ui: a button with a job of its own -->
+<!-- on-screen controls (createTouch in Kosmotron); data-controls: fingers here are no taps, data-ui: a button with a job of its own -->
 <div id="touch" class="layer" data-controls>
   <div class="insets"></div>
   <div class="stick"></div><div class="knob"></div>
   <div class="pad fire" data-pad="fire">FIRE</div><div class="pad boost" data-pad="boost">BURN</div><div class="pad brake" data-pad="brake">BRAKE</div>
   <button class="btn" id="touch-pause" data-ui="pause" aria-label="Pause"></button>
 </div>
-<div id="fps"></div>
 
 <div id="toast"></div>
 <div id="brag" class="layer overlay"><div class="pix">FUTURE DEFENDER</div><div class="big"></div><div class="pix sub" style="margin-top:2vh"></div><div class="pix fine" style="margin-top:4vh"><span class="keys-only">ANY KEY TO PLAY</span><span class="touch-only">TAP TO PLAY</span></div></div>
@@ -272,7 +265,7 @@
   <div class="row touch-only"><button class="btn" data-ui="options">OPTIONS</button><button class="btn" data-ui="copy">COPY LAST SCORE</button></div>
   <div class="pix hi">HIGH SCORE <span id="title-hi">0000000</span></div>
   <div class="pix fine keys-only">C: COPY YOUR LAST SCORE TO BRAG</div>
-  <div class="pix fine">&copy; 1986 TIDESSON COMMUNICATIONS &middot; KEYBOARD, GAMEPAD OR TOUCH<span id="version"></span></div>
+  <div class="pix fine">&copy; 1986 TIDESSON COMMUNICATIONS &middot; KEYBOARD, GAMEPAD OR TOUCH<span data-version></span></div>
 </div>
 
 <div id="pause" class="layer overlay">
